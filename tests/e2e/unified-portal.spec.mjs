@@ -971,7 +971,7 @@ test('personnel surname and document lifecycle actions on desktop and mobile wit
     const body=route.request().postDataJSON()
     actions.push({action,body})
     if(action==='delete')docs=docs.filter(d=>d.id!==body.id)
-    else docs=docs.map(d=>d.id===body.id?{...d,nextLifecycleAction:null,lifecycleAction:action}:d)
+    else docs=docs.map(d=>d.id===body.id?{...d,nextLifecycleAction:null,lifecycleAction:action,lifecycleAt:'2026-08-06T10:00:00Z',lifecycleBy:'Test Admin',lifecycleReason:body.reason}:d)
     return route.fulfill({json:{ok:true}})
   })
   await navigate(page,'Personalunterlagen')
@@ -989,7 +989,15 @@ test('personnel surname and document lifecycle actions on desktop and mobile wit
     await expect(page.getByRole('button',{name:label,exact:true})).toHaveCount(0)
   }
   await expect(page.getByText('Test delete',{exact:false})).toHaveCount(0)
-  await expect(page.getByText('Zurückgezogen',{exact:false})).toBeVisible()
-  await expect(page.getByText('Storniert',{exact:false}).first()).toBeVisible()
+  const withdrawn=page.locator('.personnel-entry').filter({hasText:'Test withdraw'})
+  const cancelled=page.locator('.personnel-entry').filter({hasText:'Test cancel'})
+  await expect(withdrawn.getByText('Test · Zurückgezogen',{exact:true})).toBeVisible()
+  await expect(cancelled.getByText('Test · Storniert',{exact:true})).toBeVisible()
+  await expect(withdrawn.locator('.personnel-warning')).toContainText('Dokument zurückgezogen')
+  await expect(cancelled.locator('.personnel-warning')).toContainText('keine automatische rechtliche Aufhebung')
+  for(const entry of [withdrawn,cancelled]){
+    await expect(entry.locator('.personnel-warning')).toContainText('Synthetischer Test')
+    await expect(entry.locator('.personnel-warning')).not.toContainText('Invalid Date')
+  }
   await expectNoHorizontalPageOverflow(page)
 })
