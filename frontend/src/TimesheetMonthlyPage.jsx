@@ -265,10 +265,10 @@ export default function TimesheetMonthlyPage({session}) {
     {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
     {closedMonths.length > 0 && <InlineNotice>Bei abgeschlossenen Monaten ändern spätere Dienstplanänderungen den Stundenzettel nicht mehr. Manuelle Korrekturen bleiben möglich.</InlineNotice>}
 
-    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={signatureMonth} month={signatureMonth} refreshKey={signatureRefresh} onSigned={()=>setSignatureRefresh(n=>n+1)}/>}
-    {canAdmin&&completeRange&&userId&&<AdminRemark key={signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId}/>}
+    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={'own:'+signatureMonth} month={signatureMonth} refreshKey={signatureRefresh} onSigned={()=>setSignatureRefresh(n=>n+1)}/>}
+    {canAdmin&&completeRange&&userId&&<AdminRemark key={'remark:'+signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId}/>}
     {canAdmin&&(!completeRange||!userId)&&<InlineNotice>Für eine Admin-Bemerkung einen Mitarbeiter und den vollständigen Monat auswählen.</InlineNotice>}
-    {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
+    {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={'submitted:'+signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
     {canAdmin&&!signatureMonth&&<InlineNotice>Für die Unterschriften einen einzelnen Kalendermonat auswählen.</InlineNotice>}
     {ownId&&userId===ownId&&!completeRange&&signatureMonth&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth,true)}>Vollständigen Monat zum Unterschreiben öffnen</button>}
 
