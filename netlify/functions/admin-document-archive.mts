@@ -8,8 +8,14 @@ const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
 // Read only metadata. Existing private download handlers retain their own access
 // checks, original signatures, integrity checks and download auditing.
 export const archiveSql = `
-WITH names AS (
- SELECT user_id, max(full_name) AS name FROM schedule_employees GROUP BY user_id
+WITH name_candidates AS (
+ SELECT user_id, full_name AS name, 0 AS priority, synced_at AS seen FROM schedule_employees
+ UNION ALL SELECT employee_user_id,employee_name,1,employee_signed_at FROM timesheet_signatures
+ UNION ALL SELECT employee_user_id,employee_name,1,created_at FROM personnel_documents WHERE lifecycle_action IS DISTINCT FROM 'delete'
+ UNION ALL SELECT sender_user_id,sender_name,2,created_at FROM portal_mail_messages WHERE to_administration
+), names AS (
+ SELECT DISTINCT ON (user_id) user_id,name FROM name_candidates
+ WHERE btrim(name)<>'' ORDER BY user_id,priority,seen DESC NULLS LAST,name
 ), archive AS (
  SELECT 'timesheet'::text AS source, s.id::text AS id, s.employee_user_id AS employee_id,
  s.employee_name AS employee_name, 'timesheet'::text AS kind,
@@ -40,7 +46,7 @@ WITH names AS (
 )
 SELECT source,id,employee_id,employee_name,kind,title,month_key,created_at,state,large,available,receipt
 FROM archive
-WHERE ($2='' OR position(lower($2) in lower(coalesce(employee_name,'')||' '||coalesce(employee_id,'')))>0)
+WHERE ($2='' OR position(lower($2) in lower(coalesce(employee_name,'')||' '||coalesce(employee_id,'')))>0 OR EXISTS (SELECT 1 FROM names n WHERE n.user_id=archive.employee_id AND position(lower($2) in lower(n.name))>0))
 AND ($3='' OR kind=$3) AND ($4='' OR month_key=$4)
 ORDER BY created_at DESC NULLS LAST,source,id LIMIT 51 OFFSET $5
 `
