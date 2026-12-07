@@ -217,6 +217,7 @@ test('admin signs own timesheet directly in existing Stundenzettel page',async({
  await page.locator('.sidebar').getByRole('button',{name:'Stundenzettel',exact:true}).click()
  await page.getByRole('button',{name:'Eigenen Stundenzettel unterschreiben',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Unterschriebene Stundenzettel'})).toBeVisible()
+ await expect(page.getByRole('button',{name:'Gegenzeichnen',exact:true})).toHaveCount(0)
  await expect(page.locator('.sidebar').getByRole('button',{name:'Unterschriebene Stundenzettel',exact:true})).toHaveCount(0)
  await signOwn(page,signatures)
 })

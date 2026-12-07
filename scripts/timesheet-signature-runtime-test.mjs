@@ -55,7 +55,7 @@ try{
  const bundled=await build({stdin:{contents:"export {default as signatureHandler} from './netlify/functions/timesheet-signatures.mts'; export {default as notificationHandler} from './netlify/functions/portal-notifications.mts'",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
  await writeFile(tmp,bundled.outputFiles[0].text)
  const handlers=await import(pathToFileURL(tmp));handler=handlers.signatureHandler;notificationHandler=handlers.notificationHandler
- for(const [id,name] of [['a','Şivan Çelik'],['b','Test Zwei'],['admin','Verwaltung Test']]){
+ for(const [id,name] of [['a','Şivan Çelik'],['b','Test Zwei'],['admin','Verwaltung Test'],['owner','Chef Test']]){
    const count=id==='a'?30:2
    for(let day=1;day<=count;day++)await pool.query("INSERT INTO timesheet_entries(id,employee_user_id,employee_name,work_date,start_time,end_time,pause_minutes,net_minutes,created_by,updated_by) VALUES($1,$2,$3,$4,'07:00','17:00',30,570,'test','test')",[id+day,id,name,month+'-'+String(day).padStart(2,'0')])
  }
@@ -65,8 +65,9 @@ try{
  await expectStatus(await call('list'),403)
  const mine=await (await expectStatus(await call('mine&employeeUserId=b'),200)).json()
  assert.equal(mine.rows.length,30);assert.equal(mine.canSign,true);assert.equal(mine.documents.length,0)
- const input={action:'employee',month,revision:mine.revision,confirmed:true,signature:sig,employeeUserId:'b'}
+ const input={action:'employee',month,revision:mine.revision,confirmed:true,signature:sig}
  const preview=await bytes(await call('preview&revision='+mine.revision));assert.ok((await PDFDocument.load(preview)).getPageCount()>=2)
+ await expectStatus(await call('mine',{...input,employeeUserId:'b'}),403)
  await expectStatus(await call('mine',{...input,confirmed:false}),400)
  await expectStatus(await call('mine',input,true),403)
  await expectStatus(await call('mine',{...input,signature:signature(true)}),400)
@@ -86,32 +87,33 @@ try{
  }
  select('admin')
  let list=await (await call('list')).json()
- assert.equal(list.documents.length,1);assert.equal(list.missing.length,2);assert.equal(list.documents[0].canCountersign,true)
+ assert.equal(list.documents.length,1);assert.equal(list.missing.length,3);assert.equal('canCountersign' in list.documents[0],false)
  const filtered=await (await call('list&employeeUserId=b')).json();assert.equal(filtered.documents.length,0);assert.equal(filtered.missing.length,1)
- await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),200)
- const approved=await getDoc(id)
- assert.equal(approved.admin_name,'Verwaltung Test');assert.equal(approved.admin_user_id,'admin')
- assert.equal(approved.employee_pdf_sha256,row.employee_pdf_sha256)
- assert.equal(state.audit.at(-1).action,'countersign')
- assert.deepEqual(state.push.at(-1).userIds,['a'])
- const both=await bytes(await call('download&id='+id));assert.equal(hashBytes(both),approved.final_pdf_sha256);await checkPdf(both,2)
- await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),409)
- select('a');assert.equal(hashBytes(await bytes(await call('download&id='+id))),hashBytes(both))
+ for(const who of ['admin','owner']){
+   select(who)
+   assert.equal(hashBytes(await bytes(await call('download&id='+id))),hashBytes(original))
+   await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),403)
+   await expectStatus(await call('mine',{...input,employeeUserId:'a'}),403)
+   await expectStatus(await call('mine',input),409)
+   const own=await (await call()).json()
+   const ownId=(await (await expectStatus(await call('mine',{...input,revision:own.revision}),201)).json()).id
+   const stored=await getDoc(ownId);assert.equal(stored.employee_user_id,who);assert.equal(stored.admin_signed_at,null)
+   await checkPdf(await bytes(await call('download&id='+ownId)),1)
+ }
+ assert.equal((await getDoc(id)).admin_signed_at,null)
+ assert.equal((await getDoc(id)).employee_pdf_sha256,row.employee_pdf_sha256)
+ await assert.rejects(pool.query("UPDATE timesheet_signatures SET admin_user_id='admin',admin_name='Test',admin_signed_at=now(),final_pdf_base64=employee_pdf_base64,final_pdf_sha256=employee_pdf_sha256 WHERE id=$1",[id]),e=>e.code==='23514')
+ select('a');assert.equal(hashBytes(await bytes(await call('download&id='+id))),hashBytes(original))
  await pool.query("UPDATE timesheet_entries SET net_minutes=540 WHERE id='a1'")
  const outdated=await (await call()).json();assert.equal(outdated.documents[0].current,false);assert.notEqual(outdated.revision,mine.revision)
  const stale=await call('download&id='+id);assert.match(stale.headers.get('content-disposition'),/ALTE-VERSION/)
- assert.equal(hashBytes(await bytes(stale)),hashBytes(both))
+ assert.equal(hashBytes(await bytes(stale)),hashBytes(original))
  await expectStatus(await call('mine',input),409)
  const revised=await (await expectStatus(await call('mine',{...input,revision:outdated.revision}),201)).json()
- await pool.query("UPDATE timesheet_entries SET net_minutes=530 WHERE id='a1'")
- select('owner');await expectStatus(await call('mine',{action:'admin',id:revised.id,signature:sig,confirmed:true}),409)
- select('admin');const own=await (await call()).json(),ownId=(await (await expectStatus(await call('mine',{...input,revision:own.revision}),201)).json()).id
- await expectStatus(await call('mine',{action:'admin',id:ownId,signature:sig,confirmed:true}),403)
- select('owner');await expectStatus(await call('mine',{action:'admin',id:ownId,signature:sig,confirmed:true}),200)
- await checkPdf(await bytes(await call('download&id='+ownId)),2)
+ select('owner');await expectStatus(await call('mine',{action:'admin',id:revised.id,signature:sig,confirmed:true}),403)
  // A modified archive must never be returned.
- await pool.query("UPDATE timesheet_signatures SET final_pdf_sha256=$2 WHERE id=$1",[ownId,'0'.repeat(64)])
- await expectStatus(await call('download&id='+ownId),500)
+ await pool.query("UPDATE timesheet_signatures SET employee_pdf_sha256=$2 WHERE id=$1",[revised.id,'0'.repeat(64)])
+ await expectStatus(await call('download&id='+revised.id),500)
  // The actual bell endpoint must expose older messages only to their recipient.
  const bell=(query='',body)=>notificationHandler(new Request('https://example.test/api/portal-notifications'+query,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}))
  await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url,created_at) SELECT 'a','own:'||i,'Test','Personal','/?view=mailbox',now()-i*interval '1 second' FROM generate_series(1,105) i")
