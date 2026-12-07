@@ -1,0 +1,69 @@
+import type { Config, Context } from '@netlify/functions'
+import { getDatabase } from '@netlify/database'
+import { requirePortalRole } from './_shared/portal-role.mts'
+import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
+
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'}
+const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
+// Read only metadata. Existing private download handlers retain their own access
+// checks, original signatures, integrity checks and download auditing.
+export const archiveSql = `
+WITH names AS (
+ SELECT user_id, max(full_name) AS name FROM schedule_employees GROUP BY user_id
+), archive AS (
+ SELECT 'timesheet'::text AS source, s.id::text AS id, s.employee_user_id AS employee_id,
+ s.employee_name AS employee_name, 'timesheet'::text AS kind,
+ 'Stundenzettel '||s.month_key AS title, s.month_key AS month_key,
+ s.employee_signed_at AS created_at, 'signed'::text AS state,
+ false AS large, true AS available, false AS receipt
+ FROM timesheet_signatures s
+ UNION ALL
+ SELECT 'mailbox', d.id::text,d.employee_user_id,coalesce(n.name,''),d.document_type,
+ d.title,to_char(d.published_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'),d.published_at,
+ CASE WHEN d.revoked_at IS NULL THEN 'published' ELSE 'revoked' END,
+ d.byte_size > 4194304,d.revoked_at IS NULL,false
+ FROM employee_documents d LEFT JOIN names n ON n.user_id=d.employee_user_id
+ UNION ALL
+ SELECT 'personnel',p.id::text,p.employee_user_id,p.employee_name,p.kind,p.title,
+ to_char(p.created_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'),p.created_at,
+ coalesce(p.lifecycle_action,CASE WHEN p.receipt_at IS NOT NULL THEN 'acknowledged' WHEN p.published_at IS NOT NULL THEN 'published' ELSE 'saved' END),
+ false,true,p.receipt_at IS NOT NULL
+ FROM personnel_documents p WHERE p.lifecycle_action IS DISTINCT FROM 'delete'
+ UNION ALL
+ SELECT 'message',m.id::text,CASE WHEN m.to_administration THEN m.sender_user_id ELSE m.recipient_user_id END,
+ CASE WHEN m.to_administration THEN m.sender_name ELSE coalesce(n.name,'') END,
+ 'attachment',m.attachment_name,to_char(m.created_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'),m.created_at,
+ 'attachment',false,true,false
+ FROM portal_mail_messages m LEFT JOIN names n ON n.user_id=m.recipient_user_id
+ WHERE m.attachment_name IS NOT NULL AND m.attachment_name<>'' AND
+ (m.sender_user_id=$1 OR m.recipient_user_id=$1 OR m.to_administration)
+)
+SELECT source,id,employee_id,employee_name,kind,title,month_key,created_at,state,large,available,receipt
+FROM archive
+WHERE ($2='' OR position(lower($2) in lower(coalesce(employee_name,'')||' '||coalesce(employee_id,'')))>0)
+AND ($3='' OR kind=$3) AND ($4='' OR month_key=$4)
+ORDER BY created_at DESC NULLS LAST,source,id LIMIT 51 OFFSET $5
+`
+export default async function handler(request:Request,context:Context){
+ return withDeploymentContext(context,async()=>{
+  const access=await requirePortalRole(['owner','admin'])
+  if(access.response||!access.current)return access.response
+  if(request.method!=='GET')return json({message:'Methode nicht erlaubt.'},405)
+  const params=new URL(request.url).searchParams
+  const name=(params.get('name')||'').trim().slice(0,160)
+  const kind=params.get('kind')||'',month=params.get('month')||''
+  const page=Number(params.get('page')||0)
+  if(!['','timesheet','contract','payslip','other','warning','termination','attachment'].includes(kind)||
+   (month&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))||!Number.isSafeInteger(page)||page<0||page>100000)
+   return json({message:'Ungültiger Filter.'},400)
+  try {
+   const db=getDatabase()
+   const result=await db.pool.query(archiveSql,[access.current.userId,name,kind,month,page*50])
+   return json({documents:result.rows.slice(0,50),hasMore:result.rows.length>50})
+  } catch {
+   console.error('Admin document archive metadata query failed')
+   return json({message:'Das Dokumentenarchiv konnte nicht geladen werden.'},500)
+  }
+ })
+}
+export const config: Config={path:'/api/admin-document-archive'}
