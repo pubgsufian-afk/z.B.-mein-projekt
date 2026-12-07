@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { requirePortalRole } from './_shared/portal-role.mts'
 import { listTimesheetEntries, type TimesheetEntry } from './_shared/timesheet-repository.mts'
 import { buildPdf } from './timesheet-monthly-reports.mts'
+import { compactArchivedTimesheet } from './_shared/compact-archived-timesheet.mts'
 import { rollupDailyTimesheetRows } from '../../shared/timesheet-daily-rollup.mjs'
 import { notifyPortalAdmins } from './_shared/portal-notification-service.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
@@ -85,7 +86,12 @@ async function handle(request:Request,context:Context){
         const range=signatureMonth(row.month_key)
         const current=range&&timesheetRevision(await listTimesheetEntries({...range,employeeUserId:row.employee_user_id}))===row.revision
         const kind=(current?'':'ALTE-VERSION-')+'persoenlich-unterschrieben-'+row.revision.slice(0,8)
-        return pdfResponse(storedBytes(row.employee_pdf_base64,row.employee_pdf_sha256),row.month_key,kind)
+        const original=storedBytes(row.employee_pdf_base64,row.employee_pdf_sha256)
+        if(url.searchParams.get('original')!=='1'){
+          const compact=await compactArchivedTimesheet(original,row.month_key).catch(()=>null)
+          if(compact)return pdfResponse(compact,row.month_key,kind+'-Druckkopie-einseitig')
+        }
+        return pdfResponse(original,row.month_key,kind)
       }
       const month=url.searchParams.get('month')||'',range=signatureMonth(month)
       if(!range)return json({message:'Ungültiger Monat.'},400)

@@ -5,7 +5,7 @@ import {writeFile,unlink} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
-import {PDFDocument,PDFName,PDFDict} from 'pdf-lib'
+import {PDFDocument,PDFName,PDFDict,StandardFonts,rgb} from 'pdf-lib'
 import pg from 'pg'
 import {hashBytes} from '../netlify/functions/_shared/timesheet-signature-policy.mjs'
 const connectionString=process.env.TIMESHEET_TEST_DATABASE
@@ -142,6 +142,47 @@ try{
    checkMonthlyText(signed,days,Math.floor(days*570/60)+':'+String(days*570%60).padStart(2,'0'),'Şivan Çelik',selectedMonth)
  }
  console.log('PASS: 28, 29, 30 and 31 calendar days, readable text, total and signature fit on one A4 page.')
+ // A synthetic legacy archive uses the old renderer's precise geometry.
+ const legacy=await PDFDocument.create(),f=await legacy.embedFont(StandardFonts.Helvetica)
+ const p1=legacy.addPage([595,842]),p2=legacy.addPage([595,842]),line=rgb(.32,.32,.32)
+ for(const p of [p1,p2]){
+  p.drawRectangle({x:12,y:760,width:571,height:68,borderColor:line,borderWidth:1})
+  p.drawText('Arbeitszeitenbericht',{x:193,y:804,font:f,size:15})
+  p.drawRectangle({x:12,y:694,width:571,height:38,color:rgb(.49,.67,.31),borderColor:line,borderWidth:.7})
+  p.drawText('HABUN Test',{x:12,y:22,font:f,size:6.5})
+ }
+ for(let day=1;day<=30;day++){
+  const y=694-day*17
+  p1.drawRectangle({x:12,y,width:571,height:17,color:rgb(1,1,1),borderColor:line,borderWidth:.35})
+  p1.drawText(String(day).padStart(2,'0')+'.11.',{x:15,y:y+6,font:f,size:7})
+  p1.drawText('9:30',{x:360,y:y+6,font:f,size:7})
+ }
+ p2.drawRectangle({x:12,y:658,width:425,height:24,color:rgb(.91,.52,.24),borderColor:line,borderWidth:.8})
+ p2.drawText('Gesamtdauer 285:00 Std.',{x:19,y:666,font:f,size:9})
+ p2.drawRectangle({x:157.5,y:40,width:280,height:133,borderColor:rgb(.12,.12,.12),borderWidth:.6})
+ p2.drawText('Eigene Arbeitszeiten vollständig und korrekt bestätigt',{x:164.5,y:156,font:f,size:8})
+ p2.drawText('Testperson',{x:164.5,y:65,font:f,size:9})
+ p2.drawText('07.12.26, 13:27 Uhr (Berlin)',{x:164.5,y:50,font:f,size:8})
+ const ink=await legacy.embedPng(Buffer.from(sig.split(',')[1],'base64'))
+ p2.drawImage(ink,{x:165.5,y:78,width:204.8,height:64})
+ const oldBytes=Buffer.from(await legacy.save()),oldHash=hashBytes(oldBytes)
+ // Only disposable test data is changed; production never writes archived PDFs.
+ await pool.query('UPDATE timesheet_signatures SET employee_pdf_base64=$2,employee_pdf_sha256=$3 WHERE id=$1',[id,oldBytes.toString('base64'),oldHash])
+ select('a')
+ const copyResponse=await expectStatus(await call('download&id='+id),200)
+ assert.match(copyResponse.headers.get('content-disposition'),/Druckkopie-einseitig/)
+ const copy=Buffer.from(await copyResponse.arrayBuffer())
+ assert.equal((await PDFDocument.load(copy)).getPageCount(),1)
+ const extracted=execFileSync('pdftotext',['-layout','-','-'],{input:copy,encoding:'utf8'})
+ for(let day=1;day<=30;day++)assert.ok(extracted.includes(String(day).padStart(2,'0')+'.11.'))
+ for(const word of ['285:00 Std.','Testperson','07.12.26, 13:27 Uhr (Berlin)','Einseitige Druckkopie'])assert.ok(extracted.includes(word),word)
+ assert.equal(extracted.split('HABUN Test').length-1,1)
+ assert.equal(hashBytes(await bytes(await call('download&id='+id+'&original=1'))),oldHash)
+ assert.equal((await getDoc(id)).employee_pdf_sha256,oldHash)
+ assert.equal((await getDoc(id)).employee_pdf_base64,oldBytes.toString('base64'))
+ select('b');await expectStatus(await call('download&id='+id),404)
+ select('admin');assert.equal((await PDFDocument.load(await bytes(await call('download&id='+id)))).getPageCount(),1)
+ console.log('PASS: archived two-page PDF converted for authorized downloads; original bytes unchanged and accessible.')
  // The actual bell endpoint must expose older messages only to their recipient.
  const bell=(query='',body)=>notificationHandler(new Request('https://example.test/api/portal-notifications'+query,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}))
  await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url,created_at) SELECT 'a','own:'||i,'Test','Personal','/?view=mailbox',now()-i*interval '1 second' FROM generate_series(1,105) i")
