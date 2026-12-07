@@ -1,4 +1,4 @@
-import { OwnTimesheetSignatures } from './TimesheetSignatures.jsx'
+import { OwnTimesheetSignatures, previousMonth, requestedTimesheetMonth } from './TimesheetSignatures.jsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './employee-self-service.css'
 import PersonnelDocuments from './PersonnelDocuments.jsx'
@@ -200,7 +200,8 @@ function notice(text, tone = 'error') {
 }
 
 export function EmployeeTimesheetPage() {
-  const [month, setMonth] = useState(berlinMonth)
+  const [month, setMonth] = useState(()=>requestedTimesheetMonth()||berlinMonth())
+  const [signatureRefresh,setSignatureRefresh]=useState(0)
   const [entries, setEntries] = useState([])
   const [monthlyEntries, setMonthlyEntries] = useState([])
   const [summary, setSummary] = useState(null)
@@ -217,6 +218,7 @@ export function EmployeeTimesheetPage() {
       setEntries(Array.isArray(data.entries) ? data.entries : [])
       setMonthlyEntries(Array.isArray(data.monthlyEntries) ? data.monthlyEntries : [])
       setSummary(data.summary || null)
+      setSignatureRefresh(n=>n+1)
       setMessage('')
     } catch (error) {
       setEntries([])
@@ -237,10 +239,12 @@ export function EmployeeTimesheetPage() {
   }
   return <div className="self-service-view">
     <section className="panel">
-      <div className="page-heading"><div><h2>Meine Arbeitsstunden</h2><p>Deine Stundenübersicht und Stundenzettel zum Herunterladen</p></div></div>
+      <div className="page-heading"><div><h2>Meine Arbeitsstunden</h2><p>Stundenzettel prüfen, unterschreiben, senden und herunterladen.</p></div></div>
       <div className="self-service-toolbar">
         <label>Monat <input aria-label="Monat auswählen" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
         <button className="secondary-button" disabled={Boolean(busy)} onClick={load}>Aktualisieren</button>
+        <button className="primary-button" type="button" onClick={()=>{if(month>=berlinMonth())setMonth(previousMonth());requestAnimationFrame(()=>document.getElementById('own-timesheet-signature')?.scrollIntoView({block:'start',behavior:'smooth'}))}}>Stundenzettel unterschreiben</button>
+        <button className="secondary-button" type="button" onClick={()=>setMonth(previousMonth())}>Letzter abgeschlossener Monat</button>
       </div>
       {notice(message)}
       <div className="self-service-metrics">
@@ -262,6 +266,7 @@ export function EmployeeTimesheetPage() {
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => download('xlsx')}>{busy === 'xlsx' ? 'Excel wird erstellt …' : 'Excel herunterladen'}</button>
       </div>
     </section>
+    <OwnTimesheetSignatures key={month} month={month} refreshKey={signatureRefresh}/>
     <section className="panel">
       <h2>Stundenzettel der Verwaltung</h2>
       <p className="self-service-hint">Gespeicherte Stunden einschließlich nachträglicher Korrekturen. Dienstplanübernahmen sind nicht automatisch eine Bestätigung der tatsächlich geleisteten Arbeit.</p>
@@ -271,7 +276,6 @@ export function EmployeeTimesheetPage() {
         <div className="self-service-entry-right"><strong>{formatMinutes(entry.netMinutes)}</strong><span className={entry.manualOverride || entry.source === 'manual' ? 'self-service-tag recorded' : 'self-service-tag'}>{entry.manualOverride || entry.source === 'manual' ? 'Korrigiert / manuell' : 'Dienstplanübernahme'}</span></div>
       </article>)}</div> : <p>Für diesen Monat sind noch keine Verwaltungs-Stundenzettel hinterlegt.</p>}
     </section>
-    <OwnTimesheetSignatures key={month} month={month}/>
     <section className="panel">
       <h2>Stempeluhr und Dienstplan im {month?.split('-').reverse().join('.') || 'Monat'}</h2>
       {busy === 'loading' ? <p>Arbeitsstunden werden geladen …</p>

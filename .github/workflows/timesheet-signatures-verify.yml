@@ -9,6 +9,9 @@ on:
       - 'netlify/database/migrations/**'
       - 'frontend/src/TimesheetSignatures.jsx'
       - 'frontend/src/EmployeeSelfService.jsx'
+      - 'frontend/src/TimesheetMonthlyPage.jsx'
+      - 'frontend/src/PortalNotifications.jsx'
+      - 'netlify/functions/portal-notifications.mts'
       - 'frontend/src/App.jsx'
       - 'scripts/timesheet-signature*'
       - '.github/workflows/timesheet-signatures-verify.yml'
@@ -44,7 +47,7 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          for migration in 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261207120500_timesheet_signatures; do
+          for migration in 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261127153000_portal_messages_notifications 20261207120500_timesheet_signatures 20261207133000_timesheet_own_signature_only; do
             docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U habun_ci -d habun_ci < "netlify/database/migrations/$migration/migration.sql"
           done
       - name: Test actual endpoint, roles, database, PDF, notifications and corrections

@@ -10,11 +10,15 @@ export default async function notifications(request:Request){
   const id=access.current.userId,db=getDatabase()
   try{
     if(request.method==='GET'){
+      const params=new URL(request.url).searchParams
+      const scope=params.get('scope')||'all',page=Number(params.get('page')||'1')
+      if(!['all','unread','archive'].includes(scope)||!Number.isSafeInteger(page)||page<1||page>100000)return json({message:'Ungültige Ansicht.'},400)
+      const limit=50
       const [rows,count]=await Promise.all([
-        db.pool.query('SELECT event_key AS id,title,body,url,created_at AS "createdAt",read_at AS "readAt" FROM portal_notifications WHERE recipient_user_id=$1 ORDER BY created_at DESC LIMIT 200',[id]),
+        db.pool.query(`SELECT event_key AS id,title,body,url,created_at AS "createdAt",read_at AS "readAt" FROM portal_notifications WHERE recipient_user_id=$1 AND ($2='all' OR ($2='unread' AND read_at IS NULL) OR ($2='archive' AND read_at IS NOT NULL)) ORDER BY created_at DESC,event_key DESC LIMIT $3 OFFSET $4`,[id,scope,limit+1,(page-1)*limit]),
         db.pool.query('SELECT count(*)::int AS unread FROM portal_notifications WHERE recipient_user_id=$1 AND read_at IS NULL',[id])
       ])
-      return json({notifications:rows.rows,unreadCount:Number(count.rows[0]?.unread||0)})
+      return json({notifications:rows.rows.slice(0,limit),unreadCount:Number(count.rows[0]?.unread||0),hasMore:rows.rows.length>limit,page})
     }
     if(request.method!=='POST')return json({message:'Methode nicht erlaubt.'},405)
     try{verifyRequestOrigin(request)}catch{return json({message:'Ungültige Anfragequelle.'},403)}

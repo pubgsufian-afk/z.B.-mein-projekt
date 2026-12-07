@@ -1,4 +1,3 @@
-import { AdminTimesheetSignatures } from './TimesheetSignatures.jsx'
 import { getScheduleDisplayScale, saveScheduleDisplayScale } from './schedule-display-preferences.mjs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { plannedNetMinutes } from './timesheet-utils.js'
@@ -55,9 +54,8 @@ const NAVIGATION = [
   { key: 'time-off', label: 'Freiwünsche', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'my-hours', label: 'Meine Stunden', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'mailbox', label: 'Postfach', roles: ['owner', 'admin', 'manager', 'employee'] },
-  { key: 'notifications', label: 'Benachrichtigungen', roles: ['owner', 'admin', 'manager', 'employee'] },
+  { key: 'notifications', label: 'Benachrichtigungen', roles: ['owner', 'admin', 'manager', 'employee'], hidden: true },
   { key: 'personnel', label: 'Personalunterlagen', roles: ['owner', 'admin'] },
-  { key: 'signed-timesheets', label: 'Unterschriebene Stundenzettel', roles: ['owner', 'admin'] },
   { key: 'daily-reports', label: 'Tagesberichte', roles: ['manager', 'employee'] },
   { key: 'times', label: 'Zeiten', roles: ['owner', 'admin', 'manager'] },
   { key: 'worksites', label: 'Einsatzorte', roles: ['owner', 'admin'] },
@@ -317,7 +315,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
       <aside className={`sidebar ${drawer ? 'open' : ''}`}>
         <Brand />
         <nav aria-label="Hauptnavigation">
-          {items.map((item) => <button key={item.key} className={page === item.key ? 'active' : ''} onClick={() => navigate(item.key)}><span className="nav-dot" />{item.label}</button>)}
+          {items.filter(item => !item.hidden).map((item) => <button key={item.key} className={page === item.key ? 'active' : ''} onClick={() => navigate(item.key)}><span className="nav-dot" />{item.label}</button>)}
         </nav>
         <div className="sidebar-footer"><Status tone="gold">{ROLE_LABELS[session.role]}</Status><button className="text-button light" onClick={secureLogout}>Abmelden</button></div>
       </aside>
@@ -1082,7 +1080,8 @@ function UnifiedPortal({ session, onLogout }) {
   // An authenticated deep link lets users open a tab directly after login.
   // Only registered navigation keys for the current role are accepted.
   const [page, setPage] = useState(() => {
-    const requested = new URLSearchParams(window.location.search).get('view')
+    const raw = new URLSearchParams(window.location.search).get('view')
+    const requested = raw === 'signed-timesheets' ? 'timesheet' : raw
     return requested && allowed.includes(requested) ? requested : initialPage
   })
   useEffect(() => { if (!allowed.includes(page)) setPage(initialPage) }, [allowed, initialPage, page])
@@ -1093,7 +1092,6 @@ function UnifiedPortal({ session, onLogout }) {
           : page === 'time-off' ? <TimeOffPage session={session} />
           : page === 'my-hours' ? <EmployeeTimesheetPage />
             : page === 'mailbox' ? <EmployeeMailboxPage session={session} />
-            : page === 'signed-timesheets' ? <AdminTimesheetSignatures />
             : page === 'personnel' ? <PersonnelDocuments session={session} />
             : page === 'notifications' ? <NotificationsPage onNavigate={setPage} />
             : page === 'daily-reports' ? <EmployeeDailyReports />
