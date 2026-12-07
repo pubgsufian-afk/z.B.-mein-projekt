@@ -12,7 +12,7 @@ export function focusPortalSection(id){
  return true
 }
 export function normalizePortalView(view,role,allowed){
- const candidate=view==='signed-timesheets'?'timesheet':view==='times'?'timesheet':view
+ const candidate=view==='signed-timesheets'?'timesheet':view==='times'?'timesheet':view==='corrections'?'correction-inbox':view
  if(candidate==='reports'&&['owner','admin'].includes(role)&&allowed.includes('overview'))return 'overview'
  return allowed.includes(candidate)?candidate:null
 }

@@ -33,6 +33,8 @@ async function login(page,role){
   }
   if(p==='/api/employee-timesheet')return fulfill(route,{entries:[],monthlyEntries:[],summary:{timesheetMinutes:570,timesheetEntries:1}})
   if(p==='/api/timesheets')return fulfill(route,{entries:[],months:[],suppressedEntries:[]})
+  if(p==='/api/attendance-maintenance')return fulfill(route,{corrections:[]})
+  if(p==='/api/timesheet-reports')return route.fulfill({status:200,contentType:request.postDataJSON().format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers:{'Content-Disposition':'attachment; filename="Test-export.'+request.postDataJSON().format+'"'},body:Buffer.from('%PDF-1.7\n%%EOF')})
   if(p==='/api/portal-messages'){
    if(m==='POST'){
     const body=request.postDataJSON();received.push(body)
@@ -58,7 +60,7 @@ async function login(page,role){
  await page.getByLabel('Passwort').fill('test-login-password')
  await page.getByRole('button',{name:'Sicher anmelden'}).click()
  await expect(page.getByRole('button',{name:/^Benachrichtigungen \(1 ungelesen\)$/})).toBeVisible()
- return {received,documents,signatures}
+ return {received,documents,signatures,notices}
 }
 async function checkFits(page,locator){
  await expect(locator).toBeVisible()
@@ -226,4 +228,64 @@ test('employee signs in existing personal hours view',async({page})=>{
  await page.getByRole('button',{name:'Stunden',exact:true}).click()
  await page.getByRole('button',{name:'Stundenzettel unterschreiben',exact:true}).click()
  await signOwn(page,signatures)
+})
+
+async function openAdminTimesheets(page){
+ if(await page.getByRole('button',{name:'Menü öffnen'}).isVisible())await page.getByRole('button',{name:'Menü öffnen'}).click()
+ await page.locator('.sidebar').getByRole('button',{name:'Stundenzettel',exact:true}).click()
+}
+async function targetVisible(page,id){
+ await expect.poll(()=>page.locator('#'+id+' h2').evaluate(el=>{const r=el.getBoundingClientRect();const h=document.querySelector('.topbar');const top=h?h.getBoundingClientRect().bottom:0;return r.top>=Math.max(0,top)-2&&r.bottom<=window.innerHeight})).toBe(true)
+}
+test('timesheet mobile action groups fit, align, and route to their real section',async({page})=>{
+ await login(page,'admin')
+ await openAdminTimesheets(page)
+ const filter=page.locator('.timesheet-filter'),group=filter.locator('.timesheet-filter-actions')
+ for(const field of await filter.locator('input,select,button').all())await checkFits(page,field)
+ if(page.viewportSize().width<=720){
+  const grid=filter.locator('.filter-grid');const fields=await grid.locator('input,select,button').all()
+  const ref=await fields[0].boundingBox()
+  for(const field of fields){const box=await field.boundingBox();expect(Math.abs(box.x-ref.x)).toBeLessThan(3);expect(Math.abs(box.width-ref.width)).toBeLessThan(3)}
+  const buttons=await group.locator('button').all()
+  for(let i=0;i<3;i++){const box=await buttons[i].boundingBox();expect(Math.abs(box.x-ref.x)).toBeLessThan(3);expect(Math.abs(box.width-ref.width)).toBeLessThan(3);if(i>0){const prev=await buttons[i-1].boundingBox();expect(box.y-prev.y-prev.height).toBeGreaterThanOrEqual(7)}}
+ }
+ await group.getByRole('button',{name:'Eigenen Stundenzettel unterschreiben',exact:true}).click()
+ await targetVisible(page,'own-timesheet-signature')
+ await expect(filter.locator('select')).toHaveValue('admin-test')
+ await group.getByRole('button',{name:'Eingereichte Stundenzettel ansehen'}).click()
+ await targetVisible(page,'submitted-timesheets')
+ await filter.locator('select').selectOption('employee-test')
+ await group.getByRole('button',{name:'Eintrag hinzufügen'}).click()
+ await targetVisible(page,'timesheet-entry-editor')
+ await expect(page.locator('#timesheet-entry-editor').getByRole('heading')).toHaveText('Stundenzettel-Eintrag hinzufügen')
+ await page.locator('#timesheet-entry-editor').getByRole('button',{name:'Schließen',exact:true}).first().click()
+ const exportRequest=page.waitForRequest(r=>r.url().includes('/api/timesheet-reports')&&r.method()==='POST')
+ await group.getByRole('button',{name:'PDF',exact:true}).click()
+ expect((await exportRequest).postDataJSON().userIds).toEqual(['employee-test'])
+ const excelRequest=page.waitForRequest(r=>r.url().includes('/api/timesheet-reports')&&r.method()==='POST')
+ await expect(group.getByRole('button',{name:'Excel',exact:true})).toBeEnabled()
+ await group.getByRole('button',{name:'Excel',exact:true}).click()
+ expect((await excelRequest).postDataJSON().format).toBe('xlsx')
+})
+test('notification opens exact submitted month and browser back returns to bell',async({page})=>{
+ const {notices}=await login(page,'admin')
+ notices[0].url='/?view=timesheet&month=2026-11'
+ await page.getByRole('button',{name:/^Benachrichtigungen/}).click()
+ await page.getByRole('button',{name:'Öffnen',exact:true}).click()
+ await expect(page).toHaveURL(/view=timesheet&month=2026-11&section=submitted/)
+ await expect(page.locator('.timesheet-filter input[type=date]').first()).toHaveValue('2026-11-01')
+ await targetVisible(page,'submitted-timesheets')
+ await page.goBack()
+ await expect(page.getByRole('heading',{name:'Meine Benachrichtigungen'})).toBeVisible()
+})
+test('legacy admin reports and corrections notifications open real destinations',async({page})=>{
+ const {notices}=await login(page,'admin')
+ notices[0].url='/?view=reports'
+ await page.getByRole('button',{name:/^Benachrichtigungen/}).click()
+ await page.getByRole('button',{name:'Öffnen',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Gespeicherte Berichte'})).toBeVisible()
+ notices[0].url='/?view=corrections'
+ await page.getByRole('button',{name:/^Benachrichtigungen/}).click()
+ await page.getByRole('button',{name:'Öffnen',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Anträge',exact:true})).toBeVisible()
 })

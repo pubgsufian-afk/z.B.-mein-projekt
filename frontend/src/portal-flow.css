@@ -1,6 +1,6 @@
 /* Consistent touch targets, alignment and spacing. Loaded after the original theme. */
 .portal-route-content,.timesheet-page,.timesheet-page>.panel,.signature-panel{min-width:0;max-width:100%}
-.app-shell .filter-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.app-shell .timesheet-filter .filter-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .app-shell .filter-grid label,.app-shell .form-grid label{min-width:0;max-width:100%}
 .app-shell .filter-grid input,.app-shell .filter-grid select,.app-shell .form-grid input,.app-shell .form-grid select,.self-service-view input[type=month]{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%}
 input[type=date],input[type=time],input[type=month],input[type=datetime-local]{min-inline-size:0;max-inline-size:100%}
@@ -35,9 +35,9 @@ input::-webkit-date-and-time-value{text-align:left;min-width:0}
 .portal-notice-entry{padding:14px 10px;border:1px solid var(--border);border-radius:12px}
 .portal-notices .portal-notice-entry .portal-message-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold-bright,#efc75e);outline-offset:3px}
-@media(max-width:1100px){.app-shell .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1100px){.app-shell .timesheet-filter .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){
- .app-shell .filter-grid{grid-template-columns:minmax(0,1fr)}
+ .app-shell .timesheet-filter .filter-grid{grid-template-columns:minmax(0,1fr)}
  .timesheet-page{gap:12px}
  .timesheet-page .timesheet-filter-actions{padding:14px 18px 0}
  .timesheet-page .timesheet-action-group{grid-template-columns:minmax(0,1fr)}
@@ -53,4 +53,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
  .app-shell .topbar-title h1{font-size:clamp(15px,4vw,20px);line-height:1.2;overflow-wrap:normal}
  .app-shell .topbar .account-chip{flex-shrink:0}
  .portal-notices .notice-tabs button{font-size:12px;padding-inline:5px}
+}
+
+@media(max-width:600px){
+ .signature-hours-table{border:0;overflow:visible}
+ .signature-hours-table table,.signature-hours-table tbody{display:block;width:100%;min-width:0}
+ .signature-hours-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .signature-hours-table tbody{display:grid;gap:8px}
+ .signature-hours-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+ .signature-hours-table td{display:grid;gap:3px;white-space:normal;min-width:0;padding:2px 0;border:0;font-size:13px}
+ .signature-hours-table td:before{content:attr(data-label);font-size:11px;color:var(--muted)}
+ .signature-hours-table td:first-child{grid-column:1/-1;color:var(--gold-bright);font-weight:750}
 }

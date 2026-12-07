@@ -83,7 +83,9 @@ function fullMonth(month){const [y,m]=month.split('-').map(Number);return {from:
 
 export default function TimesheetMonthlyPage({session}) {
   const today = berlinDate()
-  const initialMonth = requestedTimesheetMonth() || (new URLSearchParams(window.location.search).get('view')==='signed-timesheets'?previousMonth():null)
+  const initialParams=new URLSearchParams(window.location.search)
+  const submittedLink=initialParams.get('section')==='submitted'||initialParams.get('view')==='signed-timesheets'
+  const initialMonth = requestedTimesheetMonth() || (submittedLink?previousMonth():null)
   const [from, setFrom] = useState(initialMonth?fullMonth(initialMonth).from:`${today.slice(0, 7)}-01`)
   const [to, setTo] = useState(initialMonth?fullMonth(initialMonth).to:today)
   const [employees, setEmployees] = useState([])
@@ -98,7 +100,7 @@ export default function TimesheetMonthlyPage({session}) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [signatureRefresh,setSignatureRefresh]=useState(0)
-  const [scrollTarget,setScrollTarget]=useState('')
+  const [scrollTarget,setScrollTarget]=useState(submittedLink?'submitted-timesheets':'')
   const loadSequence=useRef(0)
   const ownId=String(session?.userId||session?.id||'')
   const canAdmin=['owner','admin'].includes(session?.role)

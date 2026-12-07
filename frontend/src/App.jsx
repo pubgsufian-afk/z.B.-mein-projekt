@@ -61,6 +61,7 @@ const NAVIGATION = [
   { key: 'times', label: 'Zeiten', roles: ['owner', 'admin', 'manager'] },
   { key: 'worksites', label: 'Einsatzorte', roles: ['owner', 'admin'] },
   { key: 'corrections', label: 'Korrekturen', roles: ['owner', 'admin', 'manager'] },
+  { key: 'correction-inbox', label: 'Korrekturanträge', roles: ['owner', 'admin'], hidden: true },
   { key: 'reports', label: 'Berichte', roles: ['owner', 'admin', 'manager'] },
   { key: 'settings', label: 'Einstellungen', roles: ['owner', 'admin'] },
   { key: 'private-audit', label: 'Mein Änderungsverlauf', roles: [] },
@@ -1091,6 +1092,7 @@ function UnifiedPortal({ session, onLogout }) {
     const query=new URLSearchParams({view:next})
     if(options.month&&['timesheet','my-hours'].includes(next))query.set('month',options.month)
     if(raw==='reports'&&next==='overview')query.set('section','reports')
+    if(options.notification&&next==='timesheet')query.set('section','submitted')
     const url='/?'+query.toString()
     if(window.location.pathname+window.location.search!==url){window.history.pushState(null,'',url);setRouteKey(k=>k+1)}
     setPageState(next);window.scrollTo({top:0,behavior:'instant'});return true
@@ -1110,6 +1112,7 @@ function UnifiedPortal({ session, onLogout }) {
           : page === 'times' ? <TimesPage session={session} />
             : page === 'worksites' ? <WorksitesPage />
               : page === 'corrections' ? <CorrectionsPage session={session} />
+              : page === 'correction-inbox' ? <CorrectionsPage session={session} />
                 : page === 'reports' ? <ReportsPage />
                   : page === 'settings' ? <SettingsPage />
                   : page === 'private-audit' && privateAuditAccess ? <PrivateOwnerAudit accountId={session.userId || session.id} />
