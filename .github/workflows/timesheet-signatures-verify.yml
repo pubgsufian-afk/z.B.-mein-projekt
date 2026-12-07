@@ -52,7 +52,7 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          for migration in 20260807160500_create-schedule-schema 20261106190000_employee_documents 20261107010000_employee_documents_max_50mb 20261127140000_personnel_documents 20261128110000_personnel_lifecycle 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261127153000_portal_messages_notifications 20261207120500_timesheet_signatures 20261207133000_timesheet_own_signature_only 20261207150000_archive_trash_timesheet_remarks 20261207150100_fix_remark_month_constraint; do
+          for migration in 20260807160500_create-schedule-schema 20261106190000_employee_documents 20261107010000_employee_documents_max_50mb 20261127140000_personnel_documents 20261128110000_personnel_lifecycle 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261127153000_portal_messages_notifications 20261207120500_timesheet_signatures 20261207133000_timesheet_own_signature_only 20261207150000_archive_trash_timesheet_remarks 20261207150100_fix_remark_month_constraint 20261207162000_reopen_trashed_timesheet_month 20261207162100_reconcile_legacy_timesheet_revisions; do
             docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U habun_ci -d habun_ci < "netlify/database/migrations/$migration/migration.sql"
           done
       - name: Test actual endpoint, roles, database, PDF, notifications and corrections

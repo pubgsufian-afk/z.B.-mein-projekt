@@ -4,6 +4,8 @@ import { getDatabase } from '@netlify/database'
 import { requirePortalRole } from './_shared/portal-role.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
 
+import { hasActiveSignature, withSignatureMonthLock } from './_shared/timesheet-active-signatures.mts'
+
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'}
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
 // Read only metadata. Existing private download handlers retain their own access
@@ -62,8 +64,23 @@ export default async function handler(request:Request,context:Context){
    try{
     const db=getDatabase(),args=[access.current.userId,body.source,body.id]
     const sql=body.action==='trash'?archiveCte+` INSERT INTO admin_archive_trash(source,document_id,removed_by) SELECT source,id::uuid,$1 FROM archive WHERE source=$2 AND id=$3 ON CONFLICT(source,document_id) DO UPDATE SET removed_by=EXCLUDED.removed_by,removed_at=now(),restored_by=NULL,restored_at=NULL WHERE admin_archive_trash.restored_at IS NOT NULL RETURNING document_id`:archiveCte+` UPDATE admin_archive_trash t SET restored_by=$1,restored_at=now() FROM archive a WHERE t.source=a.source AND t.document_id=a.id::uuid AND a.source=$2 AND a.id=$3 AND t.restored_at IS NULL RETURNING t.document_id`
-    const result=await db.pool.query(sql,args)
-    return result.rows.length?json({ok:true}):json({message:'Dokument nicht gefunden oder bereits bearbeitet.'},404)
+    const apply=async(client:any)=>{
+     const result=await client.query(sql,args)
+     return result.rows.length?json({ok:true}):json({message:'Dokument nicht gefunden oder bereits bearbeitet.'},404)
+    }
+    if(body.source==='timesheet'){
+     const target=(await db.pool.query('SELECT employee_user_id,month_key FROM timesheet_signatures WHERE id=$1',[body.id])).rows[0]
+     if(!target)return json({message:'Dokument nicht gefunden.'},404)
+     return await withSignatureMonthLock(db.pool,target.employee_user_id,target.month_key,async client=>{
+      if(body.action==='restore'){
+       const trashed=await client.query("SELECT 1 FROM admin_archive_trash WHERE source='timesheet' AND document_id=$1 AND restored_at IS NULL",[body.id])
+       if(!trashed.rows.length)return json({message:'Dokument nicht gefunden oder bereits bearbeitet.'},404)
+       if(await hasActiveSignature(client,target.employee_user_id,target.month_key))return json({message:'Für diesen Mitarbeiter und Monat besteht bereits ein Stundenzettel. Bitte diesen zuerst in den Papierkorb verschieben.'},409)
+      }
+      return apply(client)
+     })
+    }
+    return await apply(db.pool)
    }catch{return json({message:'Archiv konnte nicht geändert werden.'},500)}
   }
   if(request.method!=='GET')return json({message:'Methode nicht erlaubt.'},405)
