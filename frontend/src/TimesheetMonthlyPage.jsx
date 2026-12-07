@@ -1,5 +1,6 @@
+import { focusPortalSection } from './portal-navigation.js'
 import { OwnTimesheetSignatures, AdminTimesheetSignatures, previousMonth, requestedTimesheetMonth } from './TimesheetSignatures.jsx'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { peekCachedJson, refreshCachedJson } from './read-cache.js'
 import { TimesheetPagination, TimesheetSummary } from './TimesheetSummary.jsx'
 import { pauseDisplay, rollupDailyTimesheetRows } from '../../shared/timesheet-daily-rollup.mjs'
@@ -97,18 +98,19 @@ export default function TimesheetMonthlyPage({session}) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [signatureRefresh,setSignatureRefresh]=useState(0)
-  const [signatureRequested,setSignatureRequested]=useState(false)
+  const [scrollTarget,setScrollTarget]=useState('')
+  const loadSequence=useRef(0)
   const ownId=String(session?.userId||session?.id||'')
   const canAdmin=['owner','admin'].includes(session?.role)
   const sameMonth=from.slice(0,7)===to.slice(0,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(from.slice(0,7))
   const signatureMonth=sameMonth?from.slice(0,7):null
   const completeRange=signatureMonth&&from===fullMonth(signatureMonth).from&&to===fullMonth(signatureMonth).to
-  function selectSignatureMonth(month,own=false){const range=fullMonth(month);setFrom(range.from);setTo(range.to);if(own){setUserId(ownId);setSignatureRequested(true)}}
-  useEffect(()=>{if(signatureRequested&&completeRange&&userId===ownId){document.getElementById('own-timesheet-signature')?.scrollIntoView({block:'start',behavior:'smooth'});setSignatureRequested(false)}},[signatureRequested,completeRange,userId,ownId])
+  function selectSignatureMonth(month,own=false){const range=fullMonth(month);setFrom(range.from);setTo(range.to);if(own){setUserId(ownId);setScrollTarget('own-timesheet-signature')}}
+  useEffect(()=>{if(!scrollTarget)return;const frame=requestAnimationFrame(()=>{if(focusPortalSection(scrollTarget))setScrollTarget('')});return()=>cancelAnimationFrame(frame)},[scrollTarget,completeRange,userId,ownId,editor,dayEditor])
 
   const dailyRows = useMemo(() => rollupDailyTimesheetRows(rows), [rows])
   const totalMinutes = useMemo(() => dailyRows.reduce((sum, row) => sum + Math.max(0, Number(row.netMinutes) || 0), 0), [dailyRows])
-  const selectedEmployee = useMemo(() => employees.find((employee) => String(employee.userId || employee.id || '') === userId) || null, [employees, userId])
+  const selectedEmployee = useMemo(() => employees.find((employee) => String(employee.userId || employee.id || '') === userId) || (userId&&userId===ownId?{userId:ownId,fullName:session?.fullName,location:session?.location}:null), [employees, userId, ownId, session?.fullName,session?.location])
   const safePage = Math.min(page, Math.max(1, Math.ceil(dailyRows.length / pageSize)))
   const visibleRows = useMemo(() => dailyRows.slice((safePage - 1) * pageSize, safePage * pageSize), [dailyRows, pageSize, safePage])
 
@@ -122,20 +124,23 @@ export default function TimesheetMonthlyPage({session}) {
   }, [])
 
   const loadTimesheet = useCallback(async () => {
+    const seq=++loadSequence.current
     setBusy('load')
     try {
       const params = new URLSearchParams({ from, to })
       if (userId) params.set('userId', userId)
       const data = await requestJson(`/api/timesheets?${params}`)
+      if(seq!==loadSequence.current)return
       setRows(data.entries || [])
       setSuppressedRows(data.suppressedEntries || [])
       setMonths(data.months || [])
       setSignatureRefresh(n=>n+1)
     } catch (error) {
+      if(seq!==loadSequence.current)return
       setRows([])
       setSuppressedRows([])
       setNotice({ tone: 'error', text: error.message })
-    } finally { setBusy('') }
+    } finally { if(seq===loadSequence.current)setBusy('') }
   }, [from, to, userId])
 
   useEffect(() => { loadDirectory() }, [loadDirectory])
@@ -144,6 +149,7 @@ export default function TimesheetMonthlyPage({session}) {
 
   function openExisting(row) {
     setDayEditor(null)
+    setScrollTarget('timesheet-entry-editor')
     setEditor({
       mode: 'edit', row, id: row.id, employeeUserId: row.employeeUserId, employeeName: row.employeeName,
       date: row.workDate, start: row.start, end: row.end, pauseMinutes: String(row.pauseMinutes || 0),
@@ -154,9 +160,12 @@ export default function TimesheetMonthlyPage({session}) {
     if (row.entries.length === 1) return openExisting(row.entries[0])
     setEditor(null)
     setDayEditor(row)
+    setScrollTarget('timesheet-day-editor')
   }
   function openNew() {
-    if (!selectedEmployee) return setNotice({ tone: 'warning', text: 'Bitte zuerst einen Mitarbeiter auswählen.' })
+    if (!selectedEmployee) {document.getElementById('timesheet-employee-select')?.focus();return setNotice({ tone: 'warning', text: 'Bitte zuerst einen Mitarbeiter auswählen.' })}
+    setDayEditor(null)
+    setScrollTarget('timesheet-entry-editor')
     setEditor({
       mode: 'new', employeeUserId: String(selectedEmployee.userId || selectedEmployee.id || ''),
       employeeName: selectedEmployee.fullName || 'Mitarbeiter', date: to, start: '07:00', end: '17:00',
@@ -226,29 +235,35 @@ export default function TimesheetMonthlyPage({session}) {
       <div className="filter-grid">
         <label>Von<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
         <label>Bis<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-        <label>Mitarbeiter<select value={userId} onChange={(event) => setUserId(event.target.value)}><option value="">Alle Mitarbeiter</option>{ownId&&!employees.some(employee=>String(employee.userId||employee.id||'')===ownId)&&<option value={ownId}>{session?.fullName||'Mein Konto'} (ich)</option>}{employees.map((employee) => <option key={employee.userId || employee.id} value={employee.userId || employee.id}>{employee.fullName}</option>)}</select></label>
-        <button className="primary-button" type="button" disabled={busy === 'load'} onClick={loadTimesheet}>{busy === 'load' ? 'Wird geladen …' : 'Zeitraum anzeigen'}</button>
+        <label>Mitarbeiter<select id="timesheet-employee-select" value={userId} onChange={(event) => setUserId(event.target.value)}><option value="">Alle Mitarbeiter</option>{ownId&&!employees.some(employee=>String(employee.userId||employee.id||'')===ownId)&&<option value={ownId}>{session?.fullName||'Mein Konto'} (ich)</option>}{employees.map((employee) => <option key={employee.userId || employee.id} value={employee.userId || employee.id}>{employee.fullName}</option>)}</select></label>
+        <button className="primary-button" type="button" disabled={Boolean(busy)} onClick={()=>{loadTimesheet();setScrollTarget('timesheet-result')}}>{busy === 'load' ? 'Wird geladen …' : 'Zeitraum anzeigen'}</button>
       </div>
-      <div className="button-row">
+      <div className="timesheet-filter-actions">
+        <div className="timesheet-action-group" aria-label="Monat und persönliche Unterschrift">
         {ownId&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth&&signatureMonth<today.slice(0,7)?signatureMonth:previousMonth(),true)}>Eigenen Stundenzettel unterschreiben</button>}
         <button className="secondary-button" type="button" onClick={()=>selectSignatureMonth(previousMonth())}>Letzter abgeschlossener Monat</button>
-        <button className="secondary-button" type="button" onClick={openNew}>Eintrag hinzufügen</button>
+        {canAdmin&&<button className="secondary-button" type="button" onClick={()=>{selectSignatureMonth(signatureMonth&&signatureMonth<today.slice(0,7)?signatureMonth:previousMonth());setScrollTarget('submitted-timesheets')}}>Eingereichte Stundenzettel ansehen</button>}
+        </div>
+        <div className="timesheet-action-group timesheet-export-actions" aria-label="Stundenzettel bearbeiten und exportieren">
+        <small>Bearbeiten und Export (ohne Unterschrift)</small>
+        <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={openNew}>Eintrag hinzufügen</button>
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => exportTimesheet('pdf')}>PDF</button>
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => exportTimesheet('xlsx')}>Excel</button>
+        </div>
       </div>
     </section>
 
     {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
     {closedMonths.length > 0 && <InlineNotice>Bei abgeschlossenen Monaten ändern spätere Dienstplanänderungen den Stundenzettel nicht mehr. Manuelle Korrekturen bleiben möglich.</InlineNotice>}
 
-    <TimesheetSummary rows={dailyRows} daily />
-
     {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={signatureMonth} month={signatureMonth} refreshKey={signatureRefresh} onSigned={()=>setSignatureRefresh(n=>n+1)}/>}
     {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
     {canAdmin&&!signatureMonth&&<InlineNotice>Für die Unterschriften einen einzelnen Kalendermonat auswählen.</InlineNotice>}
     {ownId&&userId===ownId&&!completeRange&&signatureMonth&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth,true)}>Vollständigen Monat zum Unterschreiben öffnen</button>}
 
-    {dayEditor && <section className="panel editor-panel timesheet-editor">
+    <div id="timesheet-result"><TimesheetSummary rows={dailyRows} daily /></div>
+
+    {dayEditor && <section className="panel editor-panel timesheet-editor" id="timesheet-day-editor">
       <div className="page-heading"><div><h2>Einträge vom {formatDate(dayEditor.workDate)} bearbeiten</h2><p>Die Tagesansicht bleibt zusammengefasst. Wähle nur den einzelnen Eintrag aus, den du korrigieren möchtest.</p></div><button type="button" className="secondary-button compact" onClick={() => setDayEditor(null)}>Schließen</button></div>
       <div className="timesheet-card-grid">
         {dayEditor.entries.map((row, index) => <article className="timesheet-card" key={row.id}>
@@ -262,7 +277,7 @@ export default function TimesheetMonthlyPage({session}) {
       </div>
     </section>}
 
-    {editor && <section className="panel editor-panel timesheet-editor">
+    {editor && <section className="panel editor-panel timesheet-editor" id="timesheet-entry-editor">
       <div className="page-heading"><div><h2>{editor.mode === 'edit' ? 'Stundenzettel korrigieren' : 'Stundenzettel-Eintrag hinzufügen'}</h2></div><button type="button" className="secondary-button compact" onClick={() => setEditor(null)}>Schließen</button></div>
       <form className="schedule-form" onSubmit={saveEditor}>
         <div className="form-grid three">

@@ -1,3 +1,4 @@
+import { focusPortalSection } from './portal-navigation.js'
 import { OwnTimesheetSignatures, previousMonth, requestedTimesheetMonth } from './TimesheetSignatures.jsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './employee-self-service.css'
@@ -202,6 +203,8 @@ function notice(text, tone = 'error') {
 export function EmployeeTimesheetPage() {
   const [month, setMonth] = useState(()=>requestedTimesheetMonth()||berlinMonth())
   const [signatureRefresh,setSignatureRefresh]=useState(0)
+  const [signatureRequested,setSignatureRequested]=useState(false)
+  useEffect(()=>{if(signatureRequested){const frame=requestAnimationFrame(()=>{focusPortalSection('own-timesheet-signature');setSignatureRequested(false)});return()=>cancelAnimationFrame(frame)}},[signatureRequested,month])
   const [entries, setEntries] = useState([])
   const [monthlyEntries, setMonthlyEntries] = useState([])
   const [summary, setSummary] = useState(null)
@@ -240,10 +243,10 @@ export function EmployeeTimesheetPage() {
   return <div className="self-service-view">
     <section className="panel">
       <div className="page-heading"><div><h2>Meine Arbeitsstunden</h2><p>Stundenzettel prüfen, unterschreiben, senden und herunterladen.</p></div></div>
-      <div className="self-service-toolbar">
+      <div className="self-service-toolbar personal-timesheet-toolbar">
         <label>Monat <input aria-label="Monat auswählen" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
         <button className="secondary-button" disabled={Boolean(busy)} onClick={load}>Aktualisieren</button>
-        <button className="primary-button" type="button" onClick={()=>{if(month>=berlinMonth())setMonth(previousMonth());requestAnimationFrame(()=>document.getElementById('own-timesheet-signature')?.scrollIntoView({block:'start',behavior:'smooth'}))}}>Stundenzettel unterschreiben</button>
+        <button className="primary-button" type="button" onClick={()=>{if(!month||month>=berlinMonth())setMonth(previousMonth());setSignatureRequested(true)}}>Stundenzettel unterschreiben</button>
         <button className="secondary-button" type="button" onClick={()=>setMonth(previousMonth())}>Letzter abgeschlossener Monat</button>
       </div>
       {notice(message)}

@@ -1,3 +1,4 @@
+import { normalizePortalView } from './portal-navigation.js'
 import { getScheduleDisplayScale, saveScheduleDisplayScale } from './schedule-display-preferences.mjs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { plannedNetMinutes } from './timesheet-utils.js'
@@ -286,7 +287,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
   const secureLogout = async () => { await disconnectPushDevice().catch(() => {}); await onLogout() }
   const items = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role))
   const title = items.find((item) => item.key === page)?.label || 'Übersicht'
-  const navigate = (key) => { setPage(key); setDrawer(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const navigate = (key) => { setPage(key); setDrawer(false) }
 
   if (session.role === 'employee') {
     return (
@@ -321,7 +322,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
       </aside>
       <main className="app-main">
         <header className="topbar">
-          <button className="hamburger-button" type="button" aria-label="Menü öffnen" onClick={() => setDrawer(true)}><span /><span /><span /></button>
+          <button className="hamburger-button" type="button" aria-label="Menü öffnen" aria-expanded={drawer} onClick={() => setDrawer(true)}><span /><span /><span /></button>
           <div className="topbar-logo" aria-hidden="true"><Brand compact /></div>
           <div className="topbar-title"><h1>{title}</h1><p>Habun Security · Geschützter Firmenbereich</p></div>
           <NotificationsBell accountId={session.userId || session.id} onClick={() => navigate('notifications')} />
@@ -1079,12 +1080,23 @@ function UnifiedPortal({ session, onLogout }) {
   const initialPage = session.role === 'employee' ? 'attendance' : 'overview'
   // An authenticated deep link lets users open a tab directly after login.
   // Only registered navigation keys for the current role are accepted.
-  const [page, setPage] = useState(() => {
+  const [page, setPageState] = useState(() => {
     const raw = new URLSearchParams(window.location.search).get('view')
-    const requested = raw === 'signed-timesheets' ? 'timesheet' : raw
-    return requested && allowed.includes(requested) ? requested : initialPage
+    return normalizePortalView(raw,session.role,allowed) || initialPage
   })
-  useEffect(() => { if (!allowed.includes(page)) setPage(initialPage) }, [allowed, initialPage, page])
+  const [routeKey,setRouteKey]=useState(0)
+  function setPage(raw,options={}){
+    const next=normalizePortalView(raw,session.role,allowed)
+    if(!next)return false
+    const query=new URLSearchParams({view:next})
+    if(options.month&&['timesheet','my-hours'].includes(next))query.set('month',options.month)
+    if(raw==='reports'&&next==='overview')query.set('section','reports')
+    const url='/?'+query.toString()
+    if(window.location.pathname+window.location.search!==url){window.history.pushState(null,'',url);setRouteKey(k=>k+1)}
+    setPageState(next);window.scrollTo({top:0,behavior:'instant'});return true
+  }
+  useEffect(()=>{const back=()=>{const raw=new URLSearchParams(window.location.search).get('view');setPageState(normalizePortalView(raw,session.role,allowed)||initialPage);setRouteKey(k=>k+1);window.scrollTo({top:0,behavior:'instant'})};window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[session.role,allowed.join(','),initialPage])
+  useEffect(() => { if (!allowed.includes(page)) setPageState(initialPage) }, [allowed, initialPage, page])
   const content = page === 'overview' ? <OverviewPage session={session} navigate={setPage} />
     : page === 'attendance' ? <AttendancePage session={session} />
       : page === 'employees' ? <EmployeesPage session={session} />
@@ -1102,7 +1114,7 @@ function UnifiedPortal({ session, onLogout }) {
                   : page === 'settings' ? <SettingsPage />
                   : page === 'private-audit' && privateAuditAccess ? <PrivateOwnerAudit accountId={session.userId || session.id} />
                     : <OverviewPage session={session} navigate={setPage} />
-  return <PortalShell session={session} page={page} setPage={setPage} onLogout={onLogout} privateAuditAccess={privateAuditAccess}>{content}</PortalShell>
+  return <PortalShell session={session} page={page} setPage={setPage} onLogout={onLogout} privateAuditAccess={privateAuditAccess}><div key={routeKey} className="portal-route-content">{content}</div></PortalShell>
 }
 
 export default function App() {
