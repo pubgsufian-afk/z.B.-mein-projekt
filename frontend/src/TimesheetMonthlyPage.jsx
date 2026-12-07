@@ -97,12 +97,14 @@ export default function TimesheetMonthlyPage({session}) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [signatureRefresh,setSignatureRefresh]=useState(0)
+  const [signatureRequested,setSignatureRequested]=useState(false)
   const ownId=String(session?.userId||session?.id||'')
   const canAdmin=['owner','admin'].includes(session?.role)
   const sameMonth=from.slice(0,7)===to.slice(0,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(from.slice(0,7))
   const signatureMonth=sameMonth?from.slice(0,7):null
   const completeRange=signatureMonth&&from===fullMonth(signatureMonth).from&&to===fullMonth(signatureMonth).to
-  function selectSignatureMonth(month,own=false){const range=fullMonth(month);setFrom(range.from);setTo(range.to);if(own)setUserId(ownId)}
+  function selectSignatureMonth(month,own=false){const range=fullMonth(month);setFrom(range.from);setTo(range.to);if(own){setUserId(ownId);setSignatureRequested(true)}}
+  useEffect(()=>{if(signatureRequested&&completeRange&&userId===ownId){document.getElementById('own-timesheet-signature')?.scrollIntoView({block:'start',behavior:'smooth'});setSignatureRequested(false)}},[signatureRequested,completeRange,userId,ownId])
 
   const dailyRows = useMemo(() => rollupDailyTimesheetRows(rows), [rows])
   const totalMinutes = useMemo(() => dailyRows.reduce((sum, row) => sum + Math.max(0, Number(row.netMinutes) || 0), 0), [dailyRows])
@@ -241,7 +243,7 @@ export default function TimesheetMonthlyPage({session}) {
 
     <TimesheetSummary rows={dailyRows} daily />
 
-    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={signatureMonth} month={signatureMonth} refreshKey={signatureRefresh}/>}
+    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={signatureMonth} month={signatureMonth} refreshKey={signatureRefresh} onSigned={()=>setSignatureRefresh(n=>n+1)}/>}
     {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
     {canAdmin&&!signatureMonth&&<InlineNotice>Für die Unterschriften einen einzelnen Kalendermonat auswählen.</InlineNotice>}
     {ownId&&userId===ownId&&!completeRange&&signatureMonth&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth,true)}>Vollständigen Monat zum Unterschreiben öffnen</button>}

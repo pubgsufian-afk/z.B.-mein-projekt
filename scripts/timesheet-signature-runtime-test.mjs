@@ -39,7 +39,7 @@ function signature(blank=false){
  return 'data:image/png;base64,'+Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]).toString('base64')
 }
 const sig=signature()
-let handler
+let handler,notificationHandler
 async function getDoc(id){return (await pool.query('SELECT * FROM timesheet_signatures WHERE id=$1',[id])).rows[0]}
 async function bytes(response){return Buffer.from(await (await expectStatus(response,200)).arrayBuffer())}
 async function checkPdf(buf,minImages){
@@ -52,9 +52,9 @@ async function checkPdf(buf,minImages){
  return pdf.getPageCount()
 }
 try{
- const bundled=await build({entryPoints:['netlify/functions/timesheet-signatures.mts'],bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
+ const bundled=await build({stdin:{contents:"export {default as signatureHandler} from './netlify/functions/timesheet-signatures.mts'; export {default as notificationHandler} from './netlify/functions/portal-notifications.mts'",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
  await writeFile(tmp,bundled.outputFiles[0].text)
- handler=(await import(pathToFileURL(tmp))).default
+ const handlers=await import(pathToFileURL(tmp));handler=handlers.signatureHandler;notificationHandler=handlers.notificationHandler
  for(const [id,name] of [['a','Şivan Çelik'],['b','Test Zwei'],['admin','Verwaltung Test']]){
    const count=id==='a'?30:2
    for(let day=1;day<=count;day++)await pool.query("INSERT INTO timesheet_entries(id,employee_user_id,employee_name,work_date,start_time,end_time,pause_minutes,net_minutes,created_by,updated_by) VALUES($1,$2,$3,$4,'07:00','17:00',30,570,'test','test')",[id+day,id,name,month+'-'+String(day).padStart(2,'0')])
@@ -112,5 +112,23 @@ try{
  // A modified archive must never be returned.
  await pool.query("UPDATE timesheet_signatures SET final_pdf_sha256=$2 WHERE id=$1",[ownId,'0'.repeat(64)])
  await expectStatus(await call('download&id='+ownId),500)
+ // The actual bell endpoint must expose older messages only to their recipient.
+ const bell=(query='',body)=>notificationHandler(new Request('https://example.test/api/portal-notifications'+query,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}))
+ await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url,created_at) SELECT 'a','own:'||i,'Test','Personal','/?view=mailbox',now()-i*interval '1 second' FROM generate_series(1,105) i")
+ await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url) VALUES('b','other:1','Other','Private','/?view=mailbox')")
+ select(null);await expectStatus(await bell(),401)
+ select('a')
+ let archive=await (await expectStatus(await bell('?scope=archive'),200)).json();assert.equal(archive.notifications.length,0)
+ let first=await (await bell()).json();assert.equal(first.notifications.length,50);assert.equal(first.hasMore,true);assert.equal(first.unreadCount,105)
+ let third=await (await bell('?page=3')).json();assert.equal(third.notifications.length,5);assert.equal(third.hasMore,false);assert.equal(third.notifications.at(-1).id,'own:105')
+ await expectStatus(await bell('?scope=bad'),400)
+ await expectStatus(await bell('',{action:'read',id:'other:1'}),200)
+ await expectStatus(await bell('',{action:'read',id:'own:1'}),200)
+ archive=await (await bell('?scope=archive')).json();assert.equal(archive.notifications.length,1);assert.equal(archive.notifications[0].id,'own:1')
+ await expectStatus(await bell('',{action:'read-all'}),200)
+ assert.equal((await (await bell('?scope=unread')).json()).unreadCount,0)
+ assert.equal((await (await bell('?scope=archive&page=3')).json()).notifications.length,5)
+ select('b');const other=await (await bell()).json();assert.equal(other.notifications.length,1);assert.equal(other.unreadCount,1);assert.equal(other.notifications[0].id,'other:1')
+ console.log('PASS: central archive pagination, read status, identity isolation and no cross-account read mutation.')
  console.log('PASS: actual SQL migrations and writes; two staff accounts, manager, pending, two admin accounts; PNG/PDF, notification targets, stale revisions, duplicate and integrity checks.')
 } finally {await unlink(tmp).catch(()=>{});await pool.end()}
