@@ -3,6 +3,7 @@ import { requirePortalRole } from './_shared/portal-role.mts'
 import { readCompanySettings } from './_shared/company-settings.mts'
 import { listTimesheetEntries, type TimesheetEntry } from './_shared/timesheet-repository.mts'
 import { syncPublishedScheduleRange } from './_shared/timesheet-schedule-sync.mts'
+import { remarksForRange, drawAdminRemark } from './_shared/timesheet-admin-remarks.mts'
 import { monthKeyForDate } from './_shared/timesheet-month-policy.mts'
 import { pauseDisplay, rollupDailyTimesheetRows } from '../../shared/timesheet-daily-rollup.mjs'
 
@@ -104,7 +105,7 @@ async function embedLogo(pdf: any, request: Request, logoUrl: string) {
     return response.headers.get('content-type')?.includes('jpeg') ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes)
   } catch { return null }
 }
-export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from: string, to: string, signatureSpace = false) {
+export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from: string, to: string, signatureSpace = false, remarks = new Map<string,any>()) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
   const settings = await readCompanySettings()
   const pdf = await PDFDocument.create()
@@ -208,7 +209,9 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
     if (signatureSpace) continue // Keep the personal signature field clear at y=40..173.
     y -= 45
     page.drawRectangle({ x: margin, y: y - 66, width: tableWidth, height: 66, borderColor: line, borderWidth: 0.8 })
-    page.drawText('Platz für weitere Anmerkungen...', { x: margin + 7, y: y - 13, size: 8, font: regular, color: dark })
+    const remark=remarks.get(employeeRows[0]?.employeeUserId)
+    if(remark?.remark)await drawAdminRemark(pdf,page,remark,y-42)
+    else page.drawText('Platz für weitere Anmerkungen...', { x: margin + 7, y: y - 13, size: 8, font: regular, color: dark })
   }
   return new Uint8Array(await pdf.save())
 }
@@ -253,7 +256,7 @@ export default async function timesheetMonthlyReports(request: Request) {
     let sourceRows = await listTimesheetEntries({ from, to, ...(userIds.length === 1 ? { employeeUserId: userIds[0] } : {}) })
     if (userIds.length > 1) { const allowed = new Set(userIds); sourceRows = sourceRows.filter((row) => allowed.has(row.employeeUserId)) }
     const rows = rollupDailyTimesheetRows(sourceRows) as DailyTimesheetRow[]
-    const bytes = format === 'pdf' ? await buildPdf(request, rows, from, to) : await buildXlsx(rows, from, to)
+    const bytes = format === 'pdf' ? await buildPdf(request, rows, from, to,false,await remarksForRange(from,to,[...new Set(rows.map(r=>r.employeeUserId).filter(Boolean))])) : await buildXlsx(rows, from, to)
     const filename = `Habun-Stundenzettel-${from}-bis-${to}.${format}`
     const contentType = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     return new Response(bytes, { status: 200, headers: { 'Content-Type': contentType, 'Content-Disposition': `attachment; filename="${filename}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex' } })

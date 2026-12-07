@@ -10,7 +10,8 @@ import { randomUUID } from 'node:crypto'
 import { requirePortalRole } from './_shared/portal-role.mts'
 import { listTimesheetEntries, type TimesheetEntry } from './_shared/timesheet-repository.mts'
 import { buildPdf } from './timesheet-monthly-reports.mts'
-import { compactArchivedTimesheet } from './_shared/compact-archived-timesheet.mts'
+import { signatureTimestamp, remarksForRange, drawAdminRemark } from './_shared/timesheet-admin-remarks.mts'
+import { compactArchivedTimesheet, normalizeSinglePageTimestamp } from './_shared/compact-archived-timesheet.mts'
 import { rollupDailyTimesheetRows } from '../../shared/timesheet-daily-rollup.mjs'
 import { notifyPortalAdmins } from './_shared/portal-notification-service.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
@@ -51,7 +52,8 @@ async function drawSignature(bytes:Uint8Array, image:Buffer, name:string, date:D
   const ink=await pdf.embedPng(image)
   const left=(page.getWidth()-280)/2
   const label='Eigene Arbeitszeiten vollständig und korrekt bestätigt'
-  const stamp=new Intl.DateTimeFormat('de-DE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Berlin'}).format(date)+' Uhr (Berlin)'
+  const stamp=signatureTimestamp(date)
+  pdf.setSubject('HABUN personal signature v2')
   const size=Math.min(9,256/Math.max(1,font.widthOfTextAtSize(name,1)))
   page.drawRectangle({x:left,y:40,width:280,height:133,borderColor:color,borderWidth:.6})
   page.drawText(label,{x:left+7,y:156,size:8,font,color})
@@ -88,13 +90,32 @@ async function handle(request:Request,context:Context){
         const kind=(current?'':'ALTE-VERSION-')+'persoenlich-unterschrieben-'+row.revision.slice(0,8)
         const original=storedBytes(row.employee_pdf_base64,row.employee_pdf_sha256)
         if(url.searchParams.get('original')!=='1'){
-          const compact=await compactArchivedTimesheet(original,row.month_key).catch(()=>null)
-          if(compact)return pdfResponse(compact,row.month_key,kind+'-Druckkopie-einseitig')
+          const stamp=signatureTimestamp(new Date(row.employee_signed_at))
+          const compact=await compactArchivedTimesheet(original,row.month_key,stamp).catch(()=>null)
+          const normalized=compact||await normalizeSinglePageTimestamp(original,stamp).catch(()=>null)
+          const remarks=range?await remarksForRange(range.from,range.to,[row.employee_user_id]):new Map()
+          const remark=remarks.get(row.employee_user_id)
+          if(remark?.remark){
+            const pdf=await PDFDocument.load(normalized||original)
+            if(pdf.getPageCount()!==1)throw Error('Unknown archive layout')
+            await drawAdminRemark(pdf,pdf.getPage(0),remark,175)
+            return pdfResponse(await pdf.save(),row.month_key,kind+'-Druckkopie-mit-Bemerkung')
+          }
+          if(normalized)return pdfResponse(normalized,row.month_key,kind+'-Druckkopie-einseitig')
         }
         return pdfResponse(original,row.month_key,kind)
       }
       const month=url.searchParams.get('month')||'',range=signatureMonth(month)
       if(!range)return json({message:'Ungültiger Monat.'},400)
+      if(action==='admin-remark'){
+        if(!admin)return json({message:'Keine Berechtigung.'},403)
+        const employeeUserId=url.searchParams.get('employeeUserId')||''
+        if(!employeeUserId||employeeUserId.length>180)return json({message:'Mitarbeiter auswählen.'},400)
+        const entries=await listTimesheetEntries({...range,employeeUserId})
+        if(!entries.length)return json({message:'Keine Arbeitszeiten für diesen Monat.'},404)
+        const remarks=await remarksForRange(range.from,range.to,[employeeUserId])
+        return json({remark:remarks.get(employeeUserId)?.remark||''})
+      }
       if(action==='list'){
         if(!admin)return json({message:'Keine Berechtigung.'},403)
         const selected=String(url.searchParams.get('employeeUserId')||'').trim().slice(0,180)
@@ -120,6 +141,16 @@ async function handle(request:Request,context:Context){
     if(request.method!=='POST')return json({message:'Methode nicht erlaubt.'},405)
     try{verifyRequestOrigin(request)}catch{return json({message:'Ungültige Anfragequelle.'},403)}
     const body=await request.json().catch(()=>null)
+    if(body?.action==='admin-remark'){
+      if(!admin)return json({message:'Keine Berechtigung.'},403)
+      const range=signatureMonth(body.month),employeeUserId=body.employeeUserId
+      if(!range||typeof employeeUserId!=='string'||!employeeUserId||employeeUserId.length>180||typeof body.remark!=='string'||body.remark.length>240)return json({message:'Ungültige Bemerkung.'},400)
+      const remark=body.remark.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim()
+      const entries=await listTimesheetEntries({...range,employeeUserId})
+      if(!entries.length)return json({message:'Keine Arbeitszeiten für diesen Monat.'},404)
+      await db.pool.query('INSERT INTO timesheet_admin_remarks(employee_user_id,month_key,remark,author_user_id) VALUES($1,$2,$3,$4)',[employeeUserId,body.month,remark,actor.userId])
+      return json({remark})
+    }
     if(!body||body.confirmed!==true)return json({message:'Bitte die Bestätigung auswählen.'},400)
     if(body.action==='employee'){
       // Reject any attempt to supply a different signer or document identifier.

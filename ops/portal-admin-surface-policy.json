@@ -132,6 +132,6 @@
     "/api/portal-messages": "Vertraulicher persönlicher Nachrichtenaustausch mit Dateianhängen; nur angemeldete Absender und berechtigte Empfänger, kein allgemeiner Admin-Relay-Zugriff.",
     "/api/portal-notifications": "Persönliche Benachrichtigungsübersicht; strikt an aktuelle Benutzer-ID gebunden, kein globaler Admin-Relay-Zugriff.",
     "/api/timesheet-signatures": "Vertrauliche Arbeitszeitbestätigungen mit persönlicher handschriftlicher Unterschrift: ausschließlich rollen- und identitätsgeprüfter Direktzugriff, kein Admin-Relay- oder Assistant-Zugriff.",
-    "/api/admin-document-archive": "Vertrauliche Personalakten: ausschließlich lesender, sitzungs- und rollenbasierter Direktzugriff für Inhaber und Administratoren. Keine Freigabe über Admin-Relay oder Assistant."
+    "/api/admin-document-archive": "Vertrauliche Personalakten: sitzungs- und rollenbasierter Direktzugriff für Inhaber und Administratoren. Keine Freigabe über Admin-Relay oder Assistant."
   }
 }
