@@ -32,26 +32,33 @@ export async function repositionSinglePageSignature(bytes:Uint8Array):Promise<Ui
  if(page.getWidth()!==595||page.getHeight()!==842||page.getRotation().angle!==0)return null
  const stream=pageStream(page)
  if(!hasRect(stream,157.5,40,280,133))return null
- const marker='q\n0.12 0.12 0.12 RG'
- const start=stream.indexOf(marker)
- if(start<0||stream.indexOf(marker,start+marker.length)>=0)return null
- // Each pdf-lib draw operation is an independent q/Q group. Only transform the
- // exact five signature groups, not any other page content or outer wrapper.
- const suffix=stream.slice(start)
- const groups=suffix.match(/q\n(?:(?!\nq\n|\nQ(?:\n|$))[\s\S])*?\nQ(?=\n|$)/g)||[]
- if(groups.length!==5)return null
- const [box,label,image,name,stamp]=groups
- if(!hasRect(box,157.5,40,280,133)||!label.includes('1 0 0 1 164.5 156 Tm')||!image.includes('1 0 0 1 165.5 78 cm')||!name.includes('1 0 0 1 164.5 65 Tm')||!stamp.includes('1 0 0 1 164.5 50 Tm'))return null
- if(!/^[\sQ]*$/.test(suffix.replace(groups.join('\n'),''))) {
-  // Streams can have extra blank lines between operations; reject any other drawing.
-  let remainder=suffix
-  for(const group of groups)remainder=remainder.replace(group,'')
-  if(!/^[\sQ]*$/.test(remainder))return null
+ // Match the innermost balanced graphics-state groups independently. A
+ // copied page can have an outer q/Q wrapper or multiple content streams.
+ const groups:{start:number,end:number,body:string}[]=[]
+ const stack:number[]=[]
+ for(const m of stream.matchAll(/^(q|Q)[ \t]*\r?$/gm)){
+  if(m[1]==='q')stack.push(m.index!)
+  else if(stack.length){
+   const start=stack.pop()!,end=m.index!+m[0].length
+   const body=stream.slice(start,end)
+   if(!/^q[ \t]*\r?$/m.test(body.slice(body.indexOf('\n')+1)))groups.push({start,end,body})
+  }
  }
+ const predicates=[
+  (v:string)=>hasRect(v,157.5,40,280,133),
+  (v:string)=>v.includes('1 0 0 1 164.5 156 Tm'),
+  (v:string)=>v.includes('1 0 0 1 165.5 78 cm'),
+  (v:string)=>v.includes('1 0 0 1 164.5 65 Tm'),
+  (v:string)=>v.includes('1 0 0 1 164.5 50 Tm'),
+ ]
+ const selected=predicates.map(predicate=>groups.filter(g=>predicate(g.body)))
+ if(selected.some(matches=>matches.length!==1))return null
+ const ordered=selected.map(matches=>matches[0]).sort((a,b)=>b.start-a.start)
+ if(new Set(ordered.map(g=>g.start)).size!==5)return null
  const matrix=signatureScale+' 0 0 '+signatureScale+' '+(signatureBox.x-157.5*signatureScale)+' '+(signatureBox.y-40*signatureScale)+' cm'
- let transformed=suffix
- for(const group of groups)transformed=transformed.replace(group,'q\n'+matrix+'\n'+group+'\nQ')
- page.node.set(PDFName.of('Contents'),pdf.context.register(pdf.context.flateStream(stream.slice(0,start)+transformed)))
+ let transformed=stream
+ for(const g of ordered)transformed=transformed.slice(0,g.start)+'q\n'+matrix+'\n'+g.body+'\nQ'+transformed.slice(g.end)
+ page.node.set(PDFName.of('Contents'),pdf.context.register(pdf.context.flateStream(transformed)))
  pdf.setSubject(signatureSubject)
  return pdf.save()
 }
