@@ -38,8 +38,11 @@ async function actorName(db:ReturnType<typeof getDatabase>,id:string){
 function verifiedInk(value:unknown){
   const image=parseSignature(value)
   try {
-    const decoded=UPNG.decode(image.buffer.slice(image.byteOffset,image.byteOffset+image.byteLength))
-    const pixels=new Uint8Array(UPNG.toRGBA8(decoded)[0])
+    const decoder=typeof UPNG.decode==='function'?UPNG:(UPNG as any).default
+    const decoded=decoder.decode(image.buffer.slice(image.byteOffset,image.byteOffset+image.byteLength))
+    const frames=decoder.toRGBA8(decoded)
+    if(frames.length!==1)throw Error('animated image')
+    const pixels=new Uint8Array(frames[0])
     let ink=0
     for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>=80&&Math.min(pixels[i],pixels[i+1],pixels[i+2])<180)ink++
     if(ink<20)throw Error('empty')
