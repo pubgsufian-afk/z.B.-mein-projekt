@@ -53,9 +53,9 @@ async function checkPdf(buf,minImages){
  assert.ok(images.keys().length>=minImages,'Expected embedded signature images on last page')
  return pdf.getPageCount()
 }
-function checkMonthlyText(buf,days,total,name){
+function checkMonthlyText(buf,days,total,name,calendarMonth=month){
  const content=execFileSync('pdftotext',['-layout','-','-'],{input:buf,encoding:'utf8'})
- for(let day=1;day<=days;day++)assert.match(content,new RegExp('\\\\b'+String(day).padStart(2,'0')+'\\\\.\\\\d{2}\\\\.'),'Missing calendar date '+day)
+ for(let day=1;day<=days;day++)assert.ok(content.includes(String(day).padStart(2,'0')+'.'+calendarMonth.slice(-2)+'.'),'Missing calendar date '+day)
  assert.ok(content.includes(total+' Std.'),'Missing monthly total')
  assert.ok(content.includes('Eigene Arbeitszeiten vollständig und korrekt bestätigt'),'Missing signature confirmation')
  assert.ok(content.includes(name),'Missing signer name')
@@ -139,7 +139,7 @@ try{
    const record=await (await expectStatus(await call('mine',{action:'employee',month:selectedMonth,revision:own.revision,signature:sig,confirmed:true},false,selectedMonth),201)).json()
    const signed=await bytes(await call('download&id='+record.id,undefined,false,selectedMonth))
    await checkPdf(signed,1)
-   checkMonthlyText(signed,days,Math.floor(days*570/60)+':'+String(days*570%60).padStart(2,'0'),'Şivan Çelik')
+   checkMonthlyText(signed,days,Math.floor(days*570/60)+':'+String(days*570%60).padStart(2,'0'),'Şivan Çelik',selectedMonth)
  }
  console.log('PASS: 28, 29, 30 and 31 calendar days, readable text, total and signature fit on one A4 page.')
  // The actual bell endpoint must expose older messages only to their recipient.
