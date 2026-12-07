@@ -12,7 +12,7 @@
     "verify:daily-reports": "node --experimental-strip-types scripts/daily-report-crud-test.mjs && node scripts/daily-report-pdf-test.mjs && node scripts/daily-report-ui-test.mjs",
     "verify:portal-admin-foundation": "node --experimental-strip-types scripts/portal-admin-command-test.mjs && node --experimental-strip-types scripts/portal-admin-router-test.mjs && node --experimental-strip-types scripts/portal-admin-capability-registry-test.mjs && node scripts/portal-admin-adapter-source-test.mjs && node scripts/portal-admin-oidc-source-test.mjs && node scripts/schedule-oidc-workflow-source-test.mjs",
     "verify:all": "npm run verify:legacy && npm run verify:v2 && npm run verify:unified && npm run verify:database && npm run verify:daily-reports && npm run verify:registration-guard && npm run verify:private-owner-audit && npm run verify:time-off",
-    "verify": "npm run verify:all && npm run verify:pr73-days-off",
+    "verify": "npm run verify:all && npm run verify:pr73-days-off && node scripts/timesheet-signature-policy-test.mjs",
     "build:frontend": "node scripts/apply-admin-overview-daily-report.mjs && node scripts/admin-overview-daily-report-test.mjs && node scripts/build-frontend.mjs",
     "build": "npm run verify && npm run build:frontend && node scripts/build.mjs",
     "check": "npm run verify",
@@ -33,7 +33,8 @@
     "exceljs": "^4.4.0",
     "pdf-lib": "^1.17.1",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "@pdf-lib/upng": "1.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.54.2",

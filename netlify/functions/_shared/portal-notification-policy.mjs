@@ -1,4 +1,4 @@
-const allowedViews=new Set(['attendance','schedule','mailbox','time-off','my-hours','daily-reports','reports','corrections','employees','notifications','overview','personnel'])
+const allowedViews=new Set(['attendance','schedule','mailbox','time-off','my-hours','daily-reports','reports','corrections','employees','notifications','overview','personnel','signed-timesheets'])
 export function notificationUrl(value){
   if(value==='/')return '/'
   const m=/^\/\?view=([a-z-]+)$/.exec(String(value||''))

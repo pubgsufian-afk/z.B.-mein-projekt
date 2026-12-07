@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import {build} from 'esbuild'
+import {deflateSync} from 'node:zlib'
+import {writeFile,unlink} from 'node:fs/promises'
+import {resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {PDFDocument,PDFName,PDFDict} from 'pdf-lib'
+import pg from 'pg'
+import {hashBytes} from '../netlify/functions/_shared/timesheet-signature-policy.mjs'
+const connectionString=process.env.TIMESHEET_TEST_DATABASE
+assert.equal(connectionString,'postgresql://habun_ci:disposable-ci-only@127.0.0.1:5432/habun_ci','Only the disposable CI database is permitted.')
+const pool=new pg.Pool({connectionString})
+const state={pool,actor:null,access:{a:{role:'employee',status:'active',fullName:'Şivan Çelik'},b:{role:'employee',status:'active',fullName:'Test Zwei'},m:{role:'manager',status:'active'},admin:{role:'admin',status:'active',fullName:'Verwaltung Test'},owner:{role:'owner',status:'active',fullName:'Chef Test'},pending:{role:'pending',status:'pending'},inactive:{role:'employee',status:'inactive'}},push:[],audit:[]}
+globalThis.__signatureTest=state
+globalThis.Netlify={env:{get:()=>''}}
+globalThis.fetch=async()=>new Response(null,{status:404}) // No external requests or real logo.
+const mocks={
+ '@netlify/identity':"export async function getUser(){return globalThis.__signatureTest.actor} export function verifyRequestOrigin(r){if(r.headers.get('x-invalid-origin'))throw Error('origin')}",
+ '@netlify/database':"export function getDatabase(){return {pool:globalThis.__signatureTest.pool}}",
+ '@netlify/blobs':"export function getStore({name}){const s=globalThis.__signatureTest;return {get:async k=>name==='portal-access'?s.access[k.slice(7)]||null:null,list:async()=>({blobs:Object.keys(s.access).map(k=>({key:'access/'+k}))}),setJSON:async(k,v)=>s.audit.push(v)}} export const getDeployStore=getStore",
+ './push-core.mts':"export async function sendPushToUsers(o){globalThis.__signatureTest.push.push(o)}",
+ './registration-email-guard.mts':"export async function readPortalRegistrationIdentities(){return []}"
+}
+const tmp=resolve('.timesheet-signatures-test-'+process.pid+'.mjs')
+const select=id=>{state.actor=id?{id,email:id+'@example.test'}:null}
+const month='2025-11'
+function call(action='mine',body,invalidOrigin=false){
+ return handler(new Request('https://example.test/api/timesheet-signatures?month='+month+'&action='+action,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json',...(invalidOrigin?{'x-invalid-origin':'1'}:{})}}:{})}),{deploy:{context:'production'}})
+}
+async function expectStatus(response,status){
+ assert.equal(response.status,status,response.status!==status?await response.clone().text():'')
+ return response
+}
+function crc32(buf){let c=0xffffffff;for(const byte of buf){c^=byte;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
+function chunk(type,data){const header=Buffer.alloc(8);header.writeUInt32BE(data.length);header.write(type,4);const checksum=Buffer.alloc(4);checksum.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type),data])));return Buffer.concat([header,data,checksum])}
+function signature(blank=false){
+ const w=800,h=250,head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;head[9]=6
+ const raw=Buffer.alloc((w*4+1)*h);if(!blank)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*(w*4+1)+1+x*4;if(Math.abs(y-(x/4+20))<3)raw[i+3]=255}
+ return 'data:image/png;base64,'+Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]).toString('base64')
+}
+const sig=signature()
+let handler
+async function getDoc(id){return (await pool.query('SELECT * FROM timesheet_signatures WHERE id=$1',[id])).rows[0]}
+async function bytes(response){return Buffer.from(await (await expectStatus(response,200)).arrayBuffer())}
+async function checkPdf(buf,minImages){
+ const pdf=await PDFDocument.load(buf)
+ assert.ok(pdf.getPageCount()>=1)
+ const page=pdf.getPages().at(-1)
+ const resources=page.node.Resources()
+ const images=resources.lookup(PDFName.of('XObject'),PDFDict)
+ assert.ok(images.keys().length>=minImages,'Expected embedded signature images on last page')
+ return pdf.getPageCount()
+}
+try{
+ const bundled=await build({entryPoints:['netlify/functions/timesheet-signatures.mts'],bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
+ await writeFile(tmp,bundled.outputFiles[0].text)
+ handler=(await import(pathToFileURL(tmp))).default
+ for(const [id,name] of [['a','Şivan Çelik'],['b','Test Zwei'],['admin','Verwaltung Test']]){
+   const count=id==='a'?30:2
+   for(let day=1;day<=count;day++)await pool.query("INSERT INTO timesheet_entries(id,employee_user_id,employee_name,work_date,start_time,end_time,pause_minutes,net_minutes,created_by,updated_by) VALUES($1,$2,$3,$4,'07:00','17:00',30,570,'test','test')",[id+day,id,name,month+'-'+String(day).padStart(2,'0')])
+ }
+ select(null);await expectStatus(await call(),401)
+ for(const id of ['pending','inactive']){select(id);await expectStatus(await call(),403)}
+ select('a')
+ await expectStatus(await call('list'),403)
+ const mine=await (await expectStatus(await call('mine&employeeUserId=b'),200)).json()
+ assert.equal(mine.rows.length,30);assert.equal(mine.canSign,true);assert.equal(mine.documents.length,0)
+ const input={action:'employee',month,revision:mine.revision,confirmed:true,signature:sig,employeeUserId:'b'}
+ const preview=await bytes(await call('preview&revision='+mine.revision));assert.ok((await PDFDocument.load(preview)).getPageCount()>=2)
+ await expectStatus(await call('mine',{...input,confirmed:false}),400)
+ await expectStatus(await call('mine',input,true),403)
+ await expectStatus(await call('mine',{...input,signature:signature(true)}),400)
+ await expectStatus(await call('mine',{...input,revision:'0'.repeat(64)}),409)
+ const created=await (await expectStatus(await call('mine',input),201)).json(),id=created.id
+ await expectStatus(await call('mine',input),409)
+ const row=await getDoc(id)
+ assert.equal(row.employee_user_id,'a');assert.equal(row.employee_name,'Şivan Çelik');assert.equal(row.total_minutes,30*570)
+ assert.deepEqual(state.push.at(-1).userIds.sort(),['admin','owner'])
+ assert.equal(state.push.at(-1).url,'/?view=signed-timesheets')
+ const original=await bytes(await call('download&id='+id));assert.equal(hashBytes(original),row.employee_pdf_sha256)
+ await checkPdf(original,1)
+ for(const who of ['b','m']){
+   select(who);await expectStatus(await call('download&id='+id),404);await expectStatus(await call('list'),403)
+   await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),403)
+   assert.equal((await (await call()).json()).documents.length,0)
+ }
+ select('admin')
+ let list=await (await call('list')).json()
+ assert.equal(list.documents.length,1);assert.equal(list.missing.length,2);assert.equal(list.documents[0].canCountersign,true)
+ await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),200)
+ const approved=await getDoc(id)
+ assert.equal(approved.admin_name,'Verwaltung Test');assert.equal(approved.admin_user_id,'admin')
+ assert.equal(approved.employee_pdf_sha256,row.employee_pdf_sha256)
+ assert.equal(state.audit.at(-1).action,'countersign')
+ assert.deepEqual(state.push.at(-1).userIds,['a'])
+ const both=await bytes(await call('download&id='+id));assert.equal(hashBytes(both),approved.final_pdf_sha256);await checkPdf(both,2)
+ await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),409)
+ select('a');assert.equal(hashBytes(await bytes(await call('download&id='+id))),hashBytes(both))
+ await pool.query("UPDATE timesheet_entries SET net_minutes=540 WHERE id='a1'")
+ const outdated=await (await call()).json();assert.equal(outdated.documents[0].current,false);assert.notEqual(outdated.revision,mine.revision)
+ const stale=await call('download&id='+id);assert.match(stale.headers.get('content-disposition'),/ALTE-VERSION/)
+ assert.equal(hashBytes(await bytes(stale)),hashBytes(both))
+ await expectStatus(await call('mine',input),409)
+ const revised=await (await expectStatus(await call('mine',{...input,revision:outdated.revision}),201)).json()
+ await pool.query("UPDATE timesheet_entries SET net_minutes=530 WHERE id='a1'")
+ select('owner');await expectStatus(await call('mine',{action:'admin',id:revised.id,signature:sig,confirmed:true}),409)
+ select('admin');const own=await (await call()).json(),ownId=(await (await expectStatus(await call('mine',{...input,revision:own.revision}),201)).json()).id
+ await expectStatus(await call('mine',{action:'admin',id:ownId,signature:sig,confirmed:true}),403)
+ select('owner');await expectStatus(await call('mine',{action:'admin',id:ownId,signature:sig,confirmed:true}),200)
+ await checkPdf(await bytes(await call('download&id='+ownId)),2)
+ // A modified archive must never be returned.
+ await pool.query("UPDATE timesheet_signatures SET final_pdf_sha256=$2 WHERE id=$1",[ownId,'0'.repeat(64)])
+ await expectStatus(await call('download&id='+ownId),500)
+ console.log('PASS: actual SQL migrations and writes; two staff accounts, manager, pending, two admin accounts; PNG/PDF, notification targets, stale revisions, duplicate and integrity checks.')
+} finally {await unlink(tmp).catch(()=>{});await pool.end()}

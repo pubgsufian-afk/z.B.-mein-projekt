@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {notificationUrl} from '../netlify/functions/_shared/portal-notification-policy.mjs'
 import {isSignatureAdmin,canReadSignature,signatureMonth,timesheetRevision,parseSignature,berlinMonth} from '../netlify/functions/_shared/timesheet-signature-policy.mjs'
 const row={employee_user_id:'a'}
 assert.equal(canReadSignature({userId:'a',role:'employee'},row),true)
@@ -16,4 +17,5 @@ assert.equal(timesheetRevision([a,b]),timesheetRevision([b,a]))
 assert.notEqual(timesheetRevision([a,b]),timesheetRevision([{...a,netMinutes:61},b]))
 assert.throws(()=>parseSignature(''))
 assert.throws(()=>parseSignature('data:image/png;base64,AAAA'))
+assert.equal(notificationUrl('/?view=signed-timesheets'),'/?view=signed-timesheets')
 console.log('Timesheet signature policy tests passed')

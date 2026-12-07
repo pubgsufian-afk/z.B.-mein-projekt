@@ -258,7 +258,7 @@ export function EmployeeTimesheetPage() {
             <option value="planned">Nur Dienstplan</option>
           </select>
         </label>
-        <button className="primary-button" type="button" disabled={Boolean(busy)} onClick={() => download('pdf')}>{busy === 'pdf' ? 'PDF wird erstellt …' : 'Stundenzettel PDF'}</button>
+        <button className="primary-button" type="button" disabled={Boolean(busy)} onClick={() => download('pdf')}>{busy === 'pdf' ? 'PDF wird erstellt …' : 'Stundenzettel PDF (ohne Unterschrift)'}</button>
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => download('xlsx')}>{busy === 'xlsx' ? 'Excel wird erstellt …' : 'Excel herunterladen'}</button>
       </div>
     </section>
