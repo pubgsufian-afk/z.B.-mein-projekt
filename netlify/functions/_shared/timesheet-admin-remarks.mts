@@ -19,7 +19,7 @@ export async function drawAdminRemark(pdf:PDFDocument,page:any,remark:any,y:numb
  pdf.registerFontkit(fontkit)
  const font=await pdf.embedFont(await readFile(resolve('node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf')),{subset:true})
  const color=rgb(.15,.15,.15)
- const label='Bemerkung der Administration (separat von der persönlichen Bestätigung) · '+signatureTimestamp(new Date(remark.updated_at))
+ const label='Bemerkung:'
  page.drawRectangle({x:12,y,width:571,height:29,borderColor:color,borderWidth:.5})
  page.drawText(label,{x:17,y:y+20,font,size:7,color})
  const value=String(remark.remark)
