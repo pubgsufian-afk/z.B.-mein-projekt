@@ -1,4 +1,5 @@
 import type { Config, Context } from '@netlify/functions'
+import { verifyRequestOrigin } from '@netlify/identity'
 import { getDatabase } from '@netlify/database'
 import { requirePortalRole } from './_shared/portal-role.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
@@ -7,7 +8,7 @@ const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nos
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
 // Read only metadata. Existing private download handlers retain their own access
 // checks, original signatures, integrity checks and download auditing.
-export const archiveSql = `
+const archiveCte = `
 WITH name_candidates AS (
  SELECT user_id, full_name AS name, 0 AS priority, synced_at AS seen FROM schedule_employees
  UNION ALL SELECT employee_user_id,employee_name,1,employee_signed_at FROM timesheet_signatures
@@ -43,17 +44,28 @@ WITH name_candidates AS (
  FROM portal_mail_messages m LEFT JOIN names n ON n.user_id=m.recipient_user_id
  WHERE m.attachment_name IS NOT NULL AND m.attachment_name<>'' AND
  (m.sender_user_id=$1 OR m.recipient_user_id=$1 OR m.to_administration)
-)
-SELECT source,id,employee_id,employee_name,kind,title,month_key,created_at,state,large,available,receipt
-FROM archive
-WHERE ($2='' OR position(lower($2) in lower(coalesce(employee_name,'')||' '||coalesce(employee_id,'')))>0 OR EXISTS (SELECT 1 FROM names n WHERE n.user_id=archive.employee_id AND position(lower($2) in lower(n.name))>0))
+)`
+export const archiveSql=archiveCte+`
+SELECT archive.*,t.removed_at,t.removed_by FROM archive LEFT JOIN admin_archive_trash t ON t.source=archive.source AND t.document_id=archive.id::uuid AND t.restored_at IS NULL
+WHERE (CASE WHEN $6::boolean THEN t.removed_at IS NOT NULL ELSE t.removed_at IS NULL END) AND ($2='' OR position(lower($2) in lower(coalesce(employee_name,'')||' '||coalesce(employee_id,'')))>0 OR EXISTS (SELECT 1 FROM names n WHERE n.user_id=archive.employee_id AND position(lower($2) in lower(n.name))>0))
 AND ($3='' OR kind=$3) AND ($4='' OR month_key=$4)
-ORDER BY created_at DESC NULLS LAST,source,id LIMIT 51 OFFSET $5
+ORDER BY created_at DESC NULLS LAST,archive.source,archive.id LIMIT 51 OFFSET $5
 `
 export default async function handler(request:Request,context:Context){
  return withDeploymentContext(context,async()=>{
   const access=await requirePortalRole(['owner','admin'])
   if(access.response||!access.current)return access.response
+  if(request.method==='POST'){
+   try{verifyRequestOrigin(request)}catch{return json({message:'Ungültige Anfragequelle.'},403)}
+   const body=await request.json().catch(()=>null)
+   if(!body||!['trash','restore'].includes(body.action)||body.confirmed!==true||!['timesheet','mailbox','personnel','message'].includes(body.source)||typeof body.id!=='string'||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(body.id)))return json({message:'Ungültige Anfrage.'},400)
+   try{
+    const db=getDatabase(),args=[access.current.userId,body.source,body.id]
+    const sql=body.action==='trash'?archiveCte+` INSERT INTO admin_archive_trash(source,document_id,removed_by) SELECT source,id::uuid,$1 FROM archive WHERE source=$2 AND id=$3 ON CONFLICT(source,document_id) DO UPDATE SET removed_by=EXCLUDED.removed_by,removed_at=now(),restored_by=NULL,restored_at=NULL WHERE admin_archive_trash.restored_at IS NOT NULL RETURNING document_id`:archiveCte+` UPDATE admin_archive_trash t SET restored_by=$1,restored_at=now() FROM archive a WHERE t.source=a.source AND t.document_id=a.id::uuid AND a.source=$2 AND a.id=$3 AND t.restored_at IS NULL RETURNING t.document_id`
+    const result=await db.pool.query(sql,args)
+    return result.rows.length?json({ok:true}):json({message:'Dokument nicht gefunden oder bereits bearbeitet.'},404)
+   }catch{return json({message:'Archiv konnte nicht geändert werden.'},500)}
+  }
   if(request.method!=='GET')return json({message:'Methode nicht erlaubt.'},405)
   const params=new URL(request.url).searchParams
   const name=(params.get('name')||'').trim().slice(0,160)
@@ -64,7 +76,7 @@ export default async function handler(request:Request,context:Context){
    return json({message:'Ungültiger Filter.'},400)
   try {
    const db=getDatabase()
-   const result=await db.pool.query(archiveSql,[access.current.userId,name,kind,month,page*50])
+   const result=await db.pool.query(archiveSql,[access.current.userId,name,kind,month,page*50,params.get('trash')==='1'])
    return json({documents:result.rows.slice(0,50),hasMore:result.rows.length>50})
   } catch {
    console.error('Admin document archive metadata query failed')

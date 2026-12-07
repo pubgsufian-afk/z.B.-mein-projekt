@@ -8,7 +8,7 @@ function tokenResponse(user){
 const fulfill=(route,body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)})
 async function login(page,role){
  const user=account(role),employee=account('employee'),received=[],documents=[],signatures=[],notices=[{id:'notice-test',title:'HABUN – Neue Nachricht',body:'Eine neue persönliche Nachricht ist verfügbar.',url:'/?view=mailbox',createdAt:'2026-11-27T09:00:00Z',readAt:null}]
- let authenticated=false
+ let authenticated=false,remark='',trashed=false
  await page.route('**/.netlify/identity**',async route=>{
   const r=route.request(),u=new URL(r.url())
   if(u.pathname.endsWith('/settings'))return fulfill(route,{disable_signup:false,autoconfirm:true,external:{}})
@@ -27,9 +27,14 @@ async function login(page,role){
   }
   if(p==='/api/timesheet-signatures'){
    const month=u.searchParams.get('month'),action=u.searchParams.get('action')
-   if(m==='POST'){const body=request.postDataJSON();signatures.push(body);return fulfill(route,{id:'signature-test'},201)}
+   if(m==='POST'){const body=request.postDataJSON();if(body.action==='admin-remark'){remark=body.remark;return fulfill(route,{remark})}signatures.push(body);return fulfill(route,{id:'signature-test'},201)}
+   if(action==='admin-remark')return fulfill(route,{remark})
    if(action==='list')return fulfill(route,{documents:[],missing:[]})
    if(action==='mine')return fulfill(route,{revision:'a'.repeat(64),canSign:true,rows:[{date:month+'-01',start:'07:00',end:'17:00',pauseMinutes:30,netMinutes:570}],documents:signatures.length?[{id:'signature-test',employeeName:user.user_metadata.full_name,month,revision:'a'.repeat(64),totalMinutes:570,employeeSignedAt:new Date().toISOString(),current:true}]:[]})
+  }
+  if(p==='/api/admin-document-archive'){
+   if(m==='POST'){trashed=request.postDataJSON().action==='trash';return fulfill(route,{ok:true})}
+   const doc={source:'timesheet',id:'11111111-2222-4333-8444-555555555555',employee_name:'Testperson',employee_id:employee.id,kind:'timesheet',title:'Stundenzettel 2026-11',month_key:'2026-11',state:'signed',available:true};return fulfill(route,{documents:trashed===(u.searchParams.get('trash')==='1')?[doc]:[],hasMore:false})
   }
   if(p==='/api/employee-timesheet')return fulfill(route,{entries:[],monthlyEntries:[],summary:{timesheetMinutes:570,timesheetEntries:1}})
   if(p==='/api/timesheets')return fulfill(route,{entries:[],months:[],suppressedEntries:[]})
@@ -334,4 +339,32 @@ test('device permission card never overlays work controls',async({page})=>{
  await page.getByRole('button',{name:'Öffnen',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Nachrichten und Anhänge'})).toBeVisible()
  await expect(page.locator('#portal-push-settings')).toBeHidden()
+})
+
+test('admin remarks save on selected monthly timesheet and archive trash is reversible',async({page})=>{
+ await login(page,'admin')
+ await openAdminTimesheets(page)
+ await page.getByRole('button',{name:'Letzter abgeschlossener Monat',exact:true}).click()
+ await page.locator('#timesheet-employee-select').selectOption('employee-test')
+ const input=page.getByLabel('Monatsbemerkung der Administration',{exact:true})
+ await expect(input).toHaveCount(1)
+ await expect(input).toBeEnabled()
+ await input.fill('Arbeitszeiten geprüft')
+ const saved=page.waitForRequest(r=>r.url().includes('/api/timesheet-signatures')&&r.method()==='POST')
+ await page.getByRole('button',{name:'Bemerkung speichern',exact:true}).click()
+ expect((await saved).postDataJSON()).toMatchObject({action:'admin-remark',employeeUserId:'employee-test',remark:'Arbeitszeiten geprüft'})
+ await expect(page.getByText('Bemerkung gespeichert. Sie erscheint auf den PDF-Druckkopien.')).toBeVisible()
+ if(await page.getByRole('button',{name:'Menü öffnen'}).isVisible())await page.getByRole('button',{name:'Menü öffnen'}).click()
+ await page.locator('.sidebar').getByRole('button',{name:'Dokumentenarchiv',exact:true}).click()
+ await expect(page.getByText('Testperson',{exact:true})).toBeVisible()
+ page.once('dialog',d=>d.accept())
+ await page.getByRole('button',{name:'Löschen',exact:true}).click()
+ await expect(page.getByText('Keine passenden Dokumente gefunden.')).toBeVisible()
+ await page.getByRole('button',{name:'Papierkorb öffnen',exact:true}).click()
+ await expect(page.getByText('Testperson',{exact:true})).toBeVisible()
+ page.once('dialog',d=>d.accept())
+ await page.getByRole('button',{name:'Wiederherstellen',exact:true}).click()
+ await expect(page.getByText('Keine passenden Dokumente gefunden.')).toBeVisible()
+ await page.getByRole('button',{name:'Zurück zum Archiv',exact:true}).click()
+ await expect(page.getByText('Testperson',{exact:true})).toBeVisible()
 })

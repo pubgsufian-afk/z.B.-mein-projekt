@@ -2,6 +2,7 @@ import type { Config } from '@netlify/functions'
 import { verifyRequestOrigin } from '@netlify/identity'
 import { validSelfServiceRange } from './_shared/employee-self-service-policy.mjs'
 import { listTimesheetEntries } from './_shared/timesheet-repository.mts'
+import { remarksForRange } from './_shared/timesheet-admin-remarks.mts'
 import { buildPdf as monthlyPdf, buildXlsx as monthlyXlsx } from './timesheet-monthly-reports.mts'
 import { rollupDailyTimesheetRows } from '../../shared/timesheet-daily-rollup.mjs'
 import { requirePortalRole } from './_shared/portal-role.mts'
@@ -74,7 +75,7 @@ export default async function employeeTimesheet(request: Request) {
       if (!stored.length) return json({ message: 'Für diesen Monat ist noch kein Stundenzettel hinterlegt.' }, 404)
       const rows = rollupDailyTimesheetRows(stored)
       const bytes = body.format === 'pdf'
-        ? await monthlyPdf(request, rows, range.from, range.to)
+        ? await monthlyPdf(request, rows, range.from, range.to,false,await remarksForRange(range.from,range.to,[...new Set(rows.map(r=>r.employeeUserId).filter(Boolean))]))
         : await monthlyXlsx(rows, range.from, range.to)
       return new Response(bytes, { status: 200, headers: {
         'Content-Type': body.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

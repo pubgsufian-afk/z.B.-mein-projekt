@@ -10,7 +10,18 @@ function pageStream(page:any):string{
 function hasRect(stream:string,x:number,y:number,w:number,h:number){
  return stream.includes('1 0 0 1 '+x+' '+y+' cm\n1 0 0 1 0 0 cm\n1 0 0 1 0 0 cm\n0 0 m\n0 '+h+' l\n'+w+' '+h+' l\n'+w+' 0 l\nh\n')
 }
-export async function compactArchivedTimesheet(bytes:Uint8Array,month:string):Promise<Uint8Array|null>{
+const stampPattern=/q\s+BT\n(?:(?!ET\nQ)[\s\S])*?1 0 0 1 164\.5 50 Tm\n(?:(?!ET\nQ)[\s\S])*?ET\nQ/g
+export async function normalizeSinglePageTimestamp(bytes:Uint8Array,stamp:string):Promise<Uint8Array|null>{
+ const pdf=await PDFDocument.load(bytes)
+ if(pdf.getSubject()==='HABUN personal signature v2'||pdf.getPageCount()!==1)return null
+ const page=pdf.getPage(0),stream=pageStream(page)
+ if(page.getWidth()!==595||page.getHeight()!==842||!hasRect(stream,157.5,40,280,133)||(stream.match(stampPattern)||[]).length!==1)return null
+ page.node.set(PDFName.of('Contents'),pdf.context.register(pdf.context.flateStream(stream.replace(stampPattern,''))))
+ const font=await pdf.embedFont(StandardFonts.Helvetica)
+ page.drawText(stamp,{x:164.5,y:50,font,size:8,color:rgb(.12,.12,.12)})
+ return pdf.save()
+}
+export async function compactArchivedTimesheet(bytes:Uint8Array,month:string,stamp?:string):Promise<Uint8Array|null>{
  const source=await PDFDocument.load(bytes)
  if(source.getPageCount()!==2||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return null
  const [year,m]=month.split('-').map(Number),days=new Date(Date.UTC(year,m,0)).getUTCDate()
@@ -45,13 +56,16 @@ export async function compactArchivedTimesheet(bytes:Uint8Array,month:string):Pr
  setStream(second,totalOps.slice(0,totalEnd+4))
  const total=await result.embedPage(second,{left:0,bottom:657,right:595,top:683})
  page.drawPage(total,{x:0,y:205,width:595,height:26})
- setStream(second,b.slice(signatureStart))
+ const signatureOps=b.slice(signatureStart)
+ if(stamp&&(signatureOps.match(stampPattern)||[]).length!==1)return null
+ setStream(second,stamp?signatureOps.replace(stampPattern,''):signatureOps)
  const signature=await result.embedPage(second,{left:0,bottom:39,right:595,top:174})
  page.drawPage(signature,{x:0,y:39,width:595,height:135})
  setStream(first,footers[0])
  const footer=await result.embedPage(first,{left:0,bottom:0,right:595,top:33})
  page.drawPage(footer,{x:0,y:0,width:595,height:33})
  const font=await result.embedFont(StandardFonts.Helvetica)
+ if(stamp)page.drawText(stamp,{x:164.5,y:50,font,size:8,color:rgb(.12,.12,.12)})
  page.drawText('Einseitige Druckkopie des unterschriebenen Archivoriginals',{x:12,y:9,font,size:6.5,color:rgb(.35,.35,.35)})
  result.setTitle('Stundenzettel '+month+' - einseitige Druckkopie')
  return result.save()

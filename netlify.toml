@@ -10,6 +10,12 @@
 [functions."timesheet-signatures"]
   included_files = ["node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf"]
 
+[functions."timesheet-monthly-reports"]
+  included_files = ["node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf"]
+
+[functions."employee-timesheet"]
+  included_files = ["node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf"]
+
 [functions."personnel-documents"]
   included_files = ["node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf", "node_modules/dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf"]
 

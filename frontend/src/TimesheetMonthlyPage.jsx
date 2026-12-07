@@ -81,6 +81,13 @@ function InlineNotice({ tone = 'info', children }) {
 
 function fullMonth(month){const [y,m]=month.split('-').map(Number);return {from:month+'-01',to:month+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')}}
 
+function AdminRemark({month,employeeUserId}){
+ const [value,setValue]=useState(''),[status,setStatus]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false)
+ useEffect(()=>{let active=true;requestJson('/api/timesheet-signatures?'+new URLSearchParams({action:'admin-remark',month,employeeUserId})).then(d=>{if(active){setValue(typeof d.remark==='string'?d.remark:'');setReady(true)}}).catch(e=>{if(active)setStatus(e.message)});return()=>{active=false}},[month,employeeUserId])
+ async function save(e){e.preventDefault();setBusy(true);setStatus('');try{const d=await requestJson('/api/timesheet-signatures',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'admin-remark',month,employeeUserId,remark:value})});setValue(typeof d.remark==='string'?d.remark:'');setStatus('Bemerkung gespeichert. Sie erscheint auf den PDF-Druckkopien.')}catch(e){setStatus(e.message)}finally{setBusy(false)}}
+ return <section className="panel" style={{padding:16}}><h3>Bemerkung der Administration</h3><p>Für diesen Mitarbeiter und Monat. Unterschriebene Archivoriginale bleiben unverändert.</p><form onSubmit={save} style={{display:'grid',gap:10}}><label>Bemerkung<textarea aria-label="Monatsbemerkung der Administration" style={{width:'100%',boxSizing:'border-box',minHeight:80}} rows={3} maxLength={240} value={value} disabled={!ready||busy} onChange={e=>setValue(e.target.value)}/></label><small>{value.length}/240 Zeichen · Zum Entfernen leer speichern.</small><button className="primary-button" disabled={!ready||busy}>Bemerkung speichern</button></form>{status&&<p role="status">{status}</p>}</section>
+}
+
 export default function TimesheetMonthlyPage({session}) {
   const today = berlinDate()
   const initialParams=new URLSearchParams(window.location.search)
@@ -258,8 +265,10 @@ export default function TimesheetMonthlyPage({session}) {
     {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
     {closedMonths.length > 0 && <InlineNotice>Bei abgeschlossenen Monaten ändern spätere Dienstplanänderungen den Stundenzettel nicht mehr. Manuelle Korrekturen bleiben möglich.</InlineNotice>}
 
-    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={signatureMonth} month={signatureMonth} refreshKey={signatureRefresh} onSigned={()=>setSignatureRefresh(n=>n+1)}/>}
-    {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
+    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={'own:'+signatureMonth} month={signatureMonth} refreshKey={signatureRefresh} onSigned={()=>setSignatureRefresh(n=>n+1)}/>}
+    {canAdmin&&completeRange&&userId&&<AdminRemark key={'remark:'+signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId}/>}
+    {canAdmin&&(!completeRange||!userId)&&<InlineNotice>Für eine Admin-Bemerkung einen Mitarbeiter und den vollständigen Monat auswählen.</InlineNotice>}
+    {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={'submitted:'+signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
     {canAdmin&&!signatureMonth&&<InlineNotice>Für die Unterschriften einen einzelnen Kalendermonat auswählen.</InlineNotice>}
     {ownId&&userId===ownId&&!completeRange&&signatureMonth&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth,true)}>Vollständigen Monat zum Unterschreiben öffnen</button>}
 
