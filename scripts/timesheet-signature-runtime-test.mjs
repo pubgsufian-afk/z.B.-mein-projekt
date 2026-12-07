@@ -230,6 +230,15 @@ try{
  await expectStatus(await call('mine',{...input,revision:reopenedOwner.revision}),201)
  await expectStatus(await call('mine',{...input,revision:reopenedOwner.revision}),409)
  console.log('PASS: monthly lock, trash/recreate same revision, concurrent requests, restore conflict, originals and personal admin signature.')
+ // Verify legacy duplicate reconciliation against the actual migration.
+ const legacyIds=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000003']
+ for(let i=0;i<3;i++)await pool.query("INSERT INTO timesheet_signatures(id,employee_user_id,employee_name,month_key,revision,total_minutes,employee_signed_at,employee_pdf_base64,employee_pdf_sha256) VALUES($1,'legacy-test','Legacy','2024-01',$2,60,$3,'original',repeat('b',64))",[legacyIds[i],String(i).repeat(64),new Date(Date.UTC(2024,1,i+1))])
+ await pool.query("INSERT INTO admin_archive_trash(source,document_id,removed_by) VALUES('timesheet',$1,'original-admin')",[legacyIds[2]])
+ const {readFile}=await import('node:fs/promises')
+ await pool.query(await readFile('netlify/database/migrations/20261207162000_reopen_trashed_timesheet_month/migration.sql','utf8'))
+ const legacyTrash=(await pool.query("SELECT document_id,removed_by FROM admin_archive_trash WHERE document_id=ANY($1::uuid[]) AND restored_at IS NULL ORDER BY document_id",[legacyIds])).rows
+ assert.deepEqual(legacyTrash,[{document_id:legacyIds[0],removed_by:'system:legacy-timesheet-revisions'},{document_id:legacyIds[2],removed_by:'original-admin'}])
+ assert.equal((await pool.query("SELECT count(*)::int AS n FROM timesheet_signatures WHERE id=ANY($1::uuid[]) AND employee_pdf_base64='original'",[legacyIds])).rows[0].n,3)
  // The actual bell endpoint must expose older messages only to their recipient.
  const bell=(query='',body)=>notificationHandler(new Request('https://example.test/api/portal-notifications'+query,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}))
  await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url,created_at) SELECT 'a','own:'||i,'Test','Personal','/?view=mailbox',now()-i*interval '1 second' FROM generate_series(1,105) i")
