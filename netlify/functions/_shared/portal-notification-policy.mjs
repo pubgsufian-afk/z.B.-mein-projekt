@@ -1,6 +1,8 @@
-const allowedViews=new Set(['attendance','schedule','mailbox','time-off','my-hours','daily-reports','reports','corrections','employees','notifications','overview','personnel','signed-timesheets'])
+const allowedViews=new Set(['attendance','schedule','mailbox','time-off','my-hours','daily-reports','reports','corrections','employees','notifications','overview','personnel','timesheet'])
 export function notificationUrl(value){
   if(value==='/')return '/'
+  if(/^\/\?view=(timesheet|my-hours)&month=\d{4}-(0[1-9]|1[0-2])$/.test(String(value||'')))return String(value)
+  if(value==='/?view=signed-timesheets')return '/?view=timesheet'
   const m=/^\/\?view=([a-z-]+)$/.exec(String(value||''))
   return m&&allowedViews.has(m[1])?m[0]:'/?view=notifications'
 }

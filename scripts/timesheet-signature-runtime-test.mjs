@@ -76,7 +76,7 @@ try{
  const row=await getDoc(id)
  assert.equal(row.employee_user_id,'a');assert.equal(row.employee_name,'Şivan Çelik');assert.equal(row.total_minutes,30*570)
  assert.deepEqual(state.push.at(-1).userIds.sort(),['admin','owner'])
- assert.equal(state.push.at(-1).url,'/?view=signed-timesheets')
+ assert.equal(state.push.at(-1).url,'/?view=timesheet&month='+month)
  const original=await bytes(await call('download&id='+id));assert.equal(hashBytes(original),row.employee_pdf_sha256)
  await checkPdf(original,1)
  for(const who of ['b','m']){
@@ -87,6 +87,7 @@ try{
  select('admin')
  let list=await (await call('list')).json()
  assert.equal(list.documents.length,1);assert.equal(list.missing.length,2);assert.equal(list.documents[0].canCountersign,true)
+ const filtered=await (await call('list&employeeUserId=b')).json();assert.equal(filtered.documents.length,0);assert.equal(filtered.missing.length,1)
  await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),200)
  const approved=await getDoc(id)
  assert.equal(approved.admin_name,'Verwaltung Test');assert.equal(approved.admin_user_id,'admin')

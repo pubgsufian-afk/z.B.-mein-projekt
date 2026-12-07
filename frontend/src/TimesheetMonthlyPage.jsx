@@ -1,3 +1,4 @@
+import { OwnTimesheetSignatures, AdminTimesheetSignatures, previousMonth, requestedTimesheetMonth } from './TimesheetSignatures.jsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { peekCachedJson, refreshCachedJson } from './read-cache.js'
 import { TimesheetPagination, TimesheetSummary } from './TimesheetSummary.jsx'
@@ -77,10 +78,13 @@ function InlineNotice({ tone = 'info', children }) {
   return <div className={`notice notice-${tone}`} role="status">{children}</div>
 }
 
-export default function TimesheetMonthlyPage() {
+function fullMonth(month){const [y,m]=month.split('-').map(Number);return {from:month+'-01',to:month+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')}}
+
+export default function TimesheetMonthlyPage({session}) {
   const today = berlinDate()
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`)
-  const [to, setTo] = useState(today)
+  const initialMonth = requestedTimesheetMonth() || (new URLSearchParams(window.location.search).get('view')==='signed-timesheets'?previousMonth():null)
+  const [from, setFrom] = useState(initialMonth?fullMonth(initialMonth).from:`${today.slice(0, 7)}-01`)
+  const [to, setTo] = useState(initialMonth?fullMonth(initialMonth).to:today)
   const [employees, setEmployees] = useState([])
   const [userId, setUserId] = useState('')
   const [rows, setRows] = useState([])
@@ -92,6 +96,13 @@ export default function TimesheetMonthlyPage() {
   const [dayEditor, setDayEditor] = useState(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
+  const [signatureRefresh,setSignatureRefresh]=useState(0)
+  const ownId=String(session?.userId||session?.id||'')
+  const canAdmin=['owner','admin'].includes(session?.role)
+  const sameMonth=from.slice(0,7)===to.slice(0,7)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(from.slice(0,7))
+  const signatureMonth=sameMonth?from.slice(0,7):null
+  const completeRange=signatureMonth&&from===fullMonth(signatureMonth).from&&to===fullMonth(signatureMonth).to
+  function selectSignatureMonth(month,own=false){const range=fullMonth(month);setFrom(range.from);setTo(range.to);if(own)setUserId(ownId)}
 
   const dailyRows = useMemo(() => rollupDailyTimesheetRows(rows), [rows])
   const totalMinutes = useMemo(() => dailyRows.reduce((sum, row) => sum + Math.max(0, Number(row.netMinutes) || 0), 0), [dailyRows])
@@ -117,6 +128,7 @@ export default function TimesheetMonthlyPage() {
       setRows(data.entries || [])
       setSuppressedRows(data.suppressedEntries || [])
       setMonths(data.months || [])
+      setSignatureRefresh(n=>n+1)
     } catch (error) {
       setRows([])
       setSuppressedRows([])
@@ -212,10 +224,12 @@ export default function TimesheetMonthlyPage() {
       <div className="filter-grid">
         <label>Von<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
         <label>Bis<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
-        <label>Mitarbeiter<select value={userId} onChange={(event) => setUserId(event.target.value)}><option value="">Alle Mitarbeiter</option>{employees.map((employee) => <option key={employee.userId || employee.id} value={employee.userId || employee.id}>{employee.fullName}</option>)}</select></label>
+        <label>Mitarbeiter<select value={userId} onChange={(event) => setUserId(event.target.value)}><option value="">Alle Mitarbeiter</option>{ownId&&!employees.some(employee=>String(employee.userId||employee.id||'')===ownId)&&<option value={ownId}>{session?.fullName||'Mein Konto'} (ich)</option>}{employees.map((employee) => <option key={employee.userId || employee.id} value={employee.userId || employee.id}>{employee.fullName}</option>)}</select></label>
         <button className="primary-button" type="button" disabled={busy === 'load'} onClick={loadTimesheet}>{busy === 'load' ? 'Wird geladen …' : 'Zeitraum anzeigen'}</button>
       </div>
       <div className="button-row">
+        {ownId&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth&&signatureMonth<today.slice(0,7)?signatureMonth:previousMonth(),true)}>Eigenen Stundenzettel unterschreiben</button>}
+        <button className="secondary-button" type="button" onClick={()=>selectSignatureMonth(previousMonth())}>Letzter abgeschlossener Monat</button>
         <button className="secondary-button" type="button" onClick={openNew}>Eintrag hinzufügen</button>
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => exportTimesheet('pdf')}>PDF</button>
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => exportTimesheet('xlsx')}>Excel</button>
@@ -226,6 +240,11 @@ export default function TimesheetMonthlyPage() {
     {closedMonths.length > 0 && <InlineNotice>Bei abgeschlossenen Monaten ändern spätere Dienstplanänderungen den Stundenzettel nicht mehr. Manuelle Korrekturen bleiben möglich.</InlineNotice>}
 
     <TimesheetSummary rows={dailyRows} daily />
+
+    {ownId&&userId===ownId&&completeRange&&<OwnTimesheetSignatures key={signatureMonth} month={signatureMonth} refreshKey={signatureRefresh}/>}
+    {canAdmin&&signatureMonth&&<AdminTimesheetSignatures key={signatureMonth+':'+userId} month={signatureMonth} employeeUserId={userId} refreshKey={signatureRefresh}/>}
+    {canAdmin&&!signatureMonth&&<InlineNotice>Für die Unterschriften einen einzelnen Kalendermonat auswählen.</InlineNotice>}
+    {ownId&&userId===ownId&&!completeRange&&signatureMonth&&<button className="primary-button" type="button" onClick={()=>selectSignatureMonth(signatureMonth,true)}>Vollständigen Monat zum Unterschreiben öffnen</button>}
 
     {dayEditor && <section className="panel editor-panel timesheet-editor">
       <div className="page-heading"><div><h2>Einträge vom {formatDate(dayEditor.workDate)} bearbeiten</h2><p>Die Tagesansicht bleibt zusammengefasst. Wähle nur den einzelnen Eintrag aus, den du korrigieren möchtest.</p></div><button type="button" className="secondary-button compact" onClick={() => setDayEditor(null)}>Schließen</button></div>

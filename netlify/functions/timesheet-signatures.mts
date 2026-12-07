@@ -99,7 +99,8 @@ async function handle(request:Request,context:Context){
       if(!range)return json({message:'Ungültiger Monat.'},400)
       if(action==='list'){
         if(!admin)return json({message:'Keine Berechtigung.'},403)
-        const [result,entries]=await Promise.all([db.pool.query('SELECT '+columns+' FROM timesheet_signatures WHERE month_key=$1 ORDER BY employee_signed_at DESC',[month]),listTimesheetEntries(range)])
+        const selected=String(url.searchParams.get('employeeUserId')||'').trim().slice(0,180)
+        const [result,entries]=await Promise.all([db.pool.query('SELECT '+columns+" FROM timesheet_signatures WHERE month_key=$1 AND ($2='' OR employee_user_id=$2) ORDER BY employee_signed_at DESC",[month,selected]),listTimesheetEntries({...range,...(selected?{employeeUserId:selected}:{})})])
         const groups=new Map<string,TimesheetEntry[]>()
         for(const entry of entries){if(entry.employeeUserId){const group=groups.get(entry.employeeUserId)||[];group.push(entry);groups.set(entry.employeeUserId,group)}}
         const revisions=new Map([...groups].map(([id,rows])=>[id,timesheetRevision(rows)]))
@@ -139,7 +140,7 @@ async function handle(request:Request,context:Context){
       if(timesheetRevision(await listTimesheetEntries({...range,employeeUserId:actor.userId}))!==revision)return json({message:'Stunden wurden inzwischen geändert. Bitte erneut prüfen.'},409)
       const result=await db.pool.query('INSERT INTO timesheet_signatures(id,employee_user_id,employee_name,month_key,revision,total_minutes,employee_signed_at,employee_pdf_base64,employee_pdf_sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(employee_user_id,month_key,revision) DO NOTHING RETURNING id',[id,actor.userId,employeeName,month,revision,rows.reduce((s,r)=>s+r.netMinutes,0),now,bytes.toString('base64'),hashBytes(bytes)])
       if(!result.rows.length)return json({message:'Diese Version wurde bereits unterschrieben. Bitte aktualisieren.'},409)
-      if(context.deploy?.context==='production')await notifyPortalAdmins({eventKey:'timesheet-signed:'+id,title:'HABUN – Stundenzettel',body:'Ein unterschriebener Stundenzettel wurde eingereicht.',url:'/?view=signed-timesheets'})
+      if(context.deploy?.context==='production')await notifyPortalAdmins({eventKey:'timesheet-signed:'+id,title:'HABUN – Stundenzettel',body:'Ein unterschriebener Stundenzettel wurde eingereicht.',url:'/?view=timesheet&month='+month})
       return json({id},201)
     }
     if(body.action==='admin'){
@@ -160,7 +161,7 @@ async function handle(request:Request,context:Context){
       if(!updated.rows.length)return json({message:'Bereits gegengezeichnet.'},409)
       if(context.deploy?.context==='production'){
         await tryRecordPortalAdminChange({actor,category:'timesheets',action:'countersign',entityId:row.id,targetName:row.employee_name,summary:'Stundenzettel gegengezeichnet',after:{month:row.month_key,revision:row.revision}})
-        await notifyPortalUsers([row.employee_user_id],{eventKey:'timesheet-approved:'+row.id,title:'HABUN – Stundenzettel',body:'Dein Stundenzettel wurde gegengezeichnet.',url:'/?view=my-hours'})
+        await notifyPortalUsers([row.employee_user_id],{eventKey:'timesheet-approved:'+row.id,title:'HABUN – Stundenzettel',body:'Dein Stundenzettel wurde gegengezeichnet.',url:'/?view=my-hours&month='+row.month_key})
       }
       return json({id:row.id})
     }
