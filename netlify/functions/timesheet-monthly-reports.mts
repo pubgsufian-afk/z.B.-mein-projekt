@@ -133,6 +133,10 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
   for (const employeeRows of groups.length ? groups : [[] as DailyTimesheetRow[]]) {
     const employeeName = employeeRows[0]?.employeeName || 'Keine Einträge'
     const displayRows = rowsWithBlankDates(employeeRows, from, to)
+    // One daily row per calendar date: even 31 days fit above the total and personal signature.
+    // Longer exports retain their existing pagination rather than shrinking text excessively.
+    const compactMonth = from.slice(0, 7) === to.slice(0, 7) && displayRows.length <= 31
+    const rowHeight = compactMonth ? 14.5 : 17
     let page: any
     let y = 0
     let pageNo = 0
@@ -179,7 +183,6 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
     drawHeader()
     for (const item of displayRows) {
       if (y < 150) drawHeader()
-      const rowHeight = 17
       const row = item.row
       const values = [
         shortGermanDate(item.date),
@@ -191,7 +194,7 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
       ]
       page.drawRectangle({ x: margin, y: y - rowHeight, width: tableWidth, height: rowHeight, color: isWeekend(item.date) ? weekend : white, borderColor: line, borderWidth: 0.35 })
       columns.slice(1, -1).forEach((x) => page.drawLine({ start: { x, y }, end: { x, y: y - rowHeight }, thickness: 0.35, color: line }))
-      values.forEach((value, index) => page.drawText(safePdfText(value), { x: columns[index] + 3, y: y - 11, size: 7, font: regular, color: dark }))
+      values.forEach((value, index) => page.drawText(safePdfText(value), { x: columns[index] + 3, y: y - (compactMonth ? 10.2 : 11), size: compactMonth ? 8 : 7, font: regular, color: dark }))
       y -= rowHeight
     }
 
@@ -202,7 +205,7 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
     page.drawText('Gesamtdauer', { x: margin + 7, y: y - 16, size: 9, font: bold, color: dark })
     page.drawRectangle({ x: 357, y: y - 24, width: 80, height: 24, borderColor: line, borderWidth: 0.8 })
     page.drawText(`${durationText(total)} Std.`, { x: 365, y: y - 16, size: 9, font: bold, color: dark })
-    if (signatureSpace) continue // Leave the bottom of the final page for the two signature fields.
+    if (signatureSpace) continue // Keep the personal signature field clear at y=40..173.
     y -= 45
     page.drawRectangle({ x: margin, y: y - 66, width: tableWidth, height: 66, borderColor: line, borderWidth: 0.8 })
     page.drawText('Platz für weitere Anmerkungen...', { x: margin + 7, y: y - 13, size: 8, font: regular, color: dark })

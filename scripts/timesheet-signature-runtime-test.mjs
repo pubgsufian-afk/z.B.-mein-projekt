@@ -3,6 +3,7 @@ import {build} from 'esbuild'
 import {deflateSync} from 'node:zlib'
 import {writeFile,unlink} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import {execFileSync} from 'node:child_process'
 import {pathToFileURL} from 'node:url'
 import {PDFDocument,PDFName,PDFDict} from 'pdf-lib'
 import pg from 'pg'
@@ -24,8 +25,8 @@ const mocks={
 const tmp=resolve('.timesheet-signatures-test-'+process.pid+'.mjs')
 const select=id=>{state.actor=id?{id,email:id+'@example.test'}:null}
 const month='2025-11'
-function call(action='mine',body,invalidOrigin=false){
- return handler(new Request('https://example.test/api/timesheet-signatures?month='+month+'&action='+action,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json',...(invalidOrigin?{'x-invalid-origin':'1'}:{})}}:{})}),{deploy:{context:'production'}})
+function call(action='mine',body,invalidOrigin=false,selectedMonth=month){
+ return handler(new Request('https://example.test/api/timesheet-signatures?month='+selectedMonth+'&action='+action,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json',...(invalidOrigin?{'x-invalid-origin':'1'}:{})}}:{})}),{deploy:{context:'production'}})
 }
 async function expectStatus(response,status){
  assert.equal(response.status,status,response.status!==status?await response.clone().text():'')
@@ -44,12 +45,24 @@ async function getDoc(id){return (await pool.query('SELECT * FROM timesheet_sign
 async function bytes(response){return Buffer.from(await (await expectStatus(response,200)).arrayBuffer())}
 async function checkPdf(buf,minImages){
  const pdf=await PDFDocument.load(buf)
- assert.ok(pdf.getPageCount()>=1)
+ assert.equal(pdf.getPageCount(),1,'One monthly signed A4 page is required')
+ assert.deepEqual(pdf.getPage(0).getSize(),{width:595,height:842})
  const page=pdf.getPages().at(-1)
  const resources=page.node.Resources()
  const images=resources.lookup(PDFName.of('XObject'),PDFDict)
  assert.ok(images.keys().length>=minImages,'Expected embedded signature images on last page')
  return pdf.getPageCount()
+}
+function checkMonthlyText(buf,days,total,name){
+ const content=execFileSync('pdftotext',['-layout','-','-'],{input:buf,encoding:'utf8'})
+ for(let day=1;day<=days;day++)assert.match(content,new RegExp('\\\\b'+String(day).padStart(2,'0')+'\\\\.\\\\d{2}\\\\.'),'Missing calendar date '+day)
+ assert.ok(content.includes(total+' Std.'),'Missing monthly total')
+ assert.ok(content.includes('Eigene Arbeitszeiten vollständig und korrekt bestätigt'),'Missing signature confirmation')
+ assert.ok(content.includes(name),'Missing signer name')
+ // The total must be entirely above the signature box (PDF y=173 from bottom).
+ const bbox=execFileSync('pdftotext',['-bbox','-','-'],{input:buf,encoding:'utf8'})
+ const totalWord=bbox.match(/<word xMin="[^"]+" yMin="[^"]+" xMax="[^"]+" yMax="([^"]+)">Gesamtdauer<\/word>/)
+ assert.ok(totalWord&&Number(totalWord[1])<842-173,'Total and signature must not overlap')
 }
 try{
  const bundled=await build({stdin:{contents:"export {default as signatureHandler} from './netlify/functions/timesheet-signatures.mts'; export {default as notificationHandler} from './netlify/functions/portal-notifications.mts'",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
@@ -66,7 +79,7 @@ try{
  const mine=await (await expectStatus(await call('mine&employeeUserId=b'),200)).json()
  assert.equal(mine.rows.length,30);assert.equal(mine.canSign,true);assert.equal(mine.documents.length,0)
  const input={action:'employee',month,revision:mine.revision,confirmed:true,signature:sig}
- const preview=await bytes(await call('preview&revision='+mine.revision));assert.ok((await PDFDocument.load(preview)).getPageCount()>=2)
+ const preview=await bytes(await call('preview&revision='+mine.revision));assert.equal((await PDFDocument.load(preview)).getPageCount(),1)
  await expectStatus(await call('mine',{...input,employeeUserId:'b'}),403)
  await expectStatus(await call('mine',{...input,confirmed:false}),400)
  await expectStatus(await call('mine',input,true),403)
@@ -80,6 +93,7 @@ try{
  assert.equal(state.push.at(-1).url,'/?view=timesheet&month='+month)
  const original=await bytes(await call('download&id='+id));assert.equal(hashBytes(original),row.employee_pdf_sha256)
  await checkPdf(original,1)
+ checkMonthlyText(original,30,'285:00','Şivan Çelik')
  for(const who of ['b','m']){
    select(who);await expectStatus(await call('download&id='+id),404);await expectStatus(await call('list'),403)
    await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),403)
@@ -114,6 +128,20 @@ try{
  // A modified archive must never be returned.
  await pool.query("UPDATE timesheet_signatures SET employee_pdf_sha256=$2 WHERE id=$1",[revised.id,'0'.repeat(64)])
  await expectStatus(await call('download&id='+revised.id),500)
+ // Exercise short months, leap February and a maximum-length month through the real signing endpoint.
+ select('a')
+ for(const [selectedMonth,days] of [['2025-02',28],['2024-02',29],['2025-12',31]]){
+   for(let day=1;day<=days;day++)await pool.query("INSERT INTO timesheet_entries(id,employee_user_id,employee_name,work_date,start_time,end_time,pause_minutes,net_minutes,created_by,updated_by) VALUES($1,'a','Şivan Çelik',$2,'07:00','17:00',30,570,'test','test')",[selectedMonth+'-'+day,selectedMonth+'-'+String(day).padStart(2,'0')])
+   const own=await (await expectStatus(await call('mine',undefined,false,selectedMonth),200)).json()
+   assert.equal(own.rows.length,days)
+   const p=await bytes(await call('preview&revision='+own.revision,undefined,false,selectedMonth))
+   assert.equal((await PDFDocument.load(p)).getPageCount(),1)
+   const record=await (await expectStatus(await call('mine',{action:'employee',month:selectedMonth,revision:own.revision,signature:sig,confirmed:true},false,selectedMonth),201)).json()
+   const signed=await bytes(await call('download&id='+record.id,undefined,false,selectedMonth))
+   await checkPdf(signed,1)
+   checkMonthlyText(signed,days,Math.floor(days*570/60)+':'+String(days*570%60).padStart(2,'0'),'Şivan Çelik')
+ }
+ console.log('PASS: 28, 29, 30 and 31 calendar days, readable text, total and signature fit on one A4 page.')
  // The actual bell endpoint must expose older messages only to their recipient.
  const bell=(query='',body)=>notificationHandler(new Request('https://example.test/api/portal-notifications'+query,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}))
  await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url,created_at) SELECT 'a','own:'||i,'Test','Personal','/?view=mailbox',now()-i*interval '1 second' FROM generate_series(1,105) i")
