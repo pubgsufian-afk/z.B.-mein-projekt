@@ -346,7 +346,7 @@ test('admin remarks save on selected monthly timesheet and archive trash is reve
  await openAdminTimesheets(page)
  await page.getByRole('button',{name:'Letzter abgeschlossener Monat',exact:true}).click()
  await page.locator('#timesheet-employee-select').selectOption('employee-test')
- const input=page.getByLabel('Bemerkung',{exact:true})
+ const input=page.getByLabel('Monatsbemerkung der Administration',{exact:true})
  await expect(input).toBeEnabled()
  await input.fill('Arbeitszeiten geprüft')
  const saved=page.waitForRequest(r=>r.url().includes('/api/timesheet-signatures')&&r.method()==='POST')
