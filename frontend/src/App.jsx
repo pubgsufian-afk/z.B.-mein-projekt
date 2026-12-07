@@ -1,3 +1,4 @@
+import { normalizePortalView, groupPortalNavigation } from './portal-navigation.js'
 import { getScheduleDisplayScale, saveScheduleDisplayScale } from './schedule-display-preferences.mjs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { plannedNetMinutes } from './timesheet-utils.js'
@@ -60,6 +61,7 @@ const NAVIGATION = [
   { key: 'times', label: 'Zeiten', roles: ['owner', 'admin', 'manager'] },
   { key: 'worksites', label: 'Einsatzorte', roles: ['owner', 'admin'] },
   { key: 'corrections', label: 'Korrekturen', roles: ['owner', 'admin', 'manager'] },
+  { key: 'correction-inbox', label: 'Korrekturanträge', roles: ['owner', 'admin'], hidden: true },
   { key: 'reports', label: 'Berichte', roles: ['owner', 'admin', 'manager'] },
   { key: 'settings', label: 'Einstellungen', roles: ['owner', 'admin'] },
   { key: 'private-audit', label: 'Mein Änderungsverlauf', roles: [] },
@@ -283,6 +285,7 @@ function PendingScreen({ session, onLogout }) {
 
 function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = false, children }) {
   const [drawer, setDrawer] = useState(false)
+  useEffect(()=>{const card=document.querySelector('[data-habun-push-card]');const host=document.getElementById('portal-push-settings');if(card&&host&&card.parentElement!==host)host.appendChild(card)},[session.userId,session.id,page])
   const secureLogout = async () => { await disconnectPushDevice().catch(() => {}); await onLogout() }
   const items = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role))
   const title = items.find((item) => item.key === page)?.label || 'Übersicht'
@@ -304,6 +307,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
           <button type="button" className={page === 'mailbox' ? 'active' : ''} onClick={() => navigate('mailbox')}>Postfach</button>
           <button type="button" className={page === 'daily-reports' ? 'active' : ''} onClick={() => navigate('daily-reports')}>Berichte</button>
         </nav>
+        <div id="portal-push-settings" className="portal-push-settings" hidden={page!=='notifications'}/>
         <main className="employee-kiosk-main" aria-label={page === 'schedule' ? 'Eigener Dienstplan' : page === 'time-off' ? 'Freiwünsche' : page === 'my-hours' ? 'Eigene Arbeitsstunden' : page === 'mailbox' ? 'Persönliches Postfach' : page === 'notifications' ? 'Persönliche Benachrichtigungen' : page === 'daily-reports' ? 'Eigene Tagesberichte' : 'Mitarbeiter-Zeiterfassung'}>{children}</main>
       </div>
     )
@@ -315,19 +319,19 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
       <aside className={`sidebar ${drawer ? 'open' : ''}`}>
         <Brand />
         <nav aria-label="Hauptnavigation">
-          {items.filter(item => !item.hidden).map((item) => <button key={item.key} className={page === item.key ? 'active' : ''} onClick={() => navigate(item.key)}><span className="nav-dot" />{item.label}</button>)}
+          {groupPortalNavigation(items).map(group=><section className="portal-nav-group" key={group.label} aria-label={group.label}><h2>{group.label}</h2>{group.items.map(item=><button type="button" key={item.key} className={page===item.key?'active':''} aria-current={page===item.key?'page':undefined} onClick={()=>navigate(item.key)}><span className="nav-dot" aria-hidden="true"/>{item.label}</button>)}</section>)}
         </nav>
         <div className="sidebar-footer"><Status tone="gold">{ROLE_LABELS[session.role]}</Status><button className="text-button light" onClick={secureLogout}>Abmelden</button></div>
       </aside>
       <main className="app-main">
         <header className="topbar">
-          <button className="hamburger-button" type="button" aria-label="Menü öffnen" onClick={() => setDrawer(true)}><span /><span /><span /></button>
+          <button className="hamburger-button" type="button" aria-label="Menü öffnen" aria-expanded={drawer} onClick={() => setDrawer(true)}><span /><span /><span /></button>
           <div className="topbar-logo" aria-hidden="true"><Brand compact /></div>
           <div className="topbar-title"><h1>{title}</h1><p>Habun Security · Geschützter Firmenbereich</p></div>
           <NotificationsBell accountId={session.userId || session.id} onClick={() => navigate('notifications')} />
           <div className="account-chip"><span>{session.fullName?.slice(0, 1)?.toUpperCase() || 'H'}</span><div><strong>{session.fullName}</strong><small>{ROLE_LABELS[session.role]}</small></div></div>
         </header>
-        <div className="page-content">{children}</div>
+        <div className="page-content"><div id="portal-push-settings" className="portal-push-settings" hidden={page!=='notifications'}/>{children}</div>
       </main>
     </div>
   )
@@ -1079,12 +1083,24 @@ function UnifiedPortal({ session, onLogout }) {
   const initialPage = session.role === 'employee' ? 'attendance' : 'overview'
   // An authenticated deep link lets users open a tab directly after login.
   // Only registered navigation keys for the current role are accepted.
-  const [page, setPage] = useState(() => {
+  const [page, setPageState] = useState(() => {
     const raw = new URLSearchParams(window.location.search).get('view')
-    const requested = raw === 'signed-timesheets' ? 'timesheet' : raw
-    return requested && allowed.includes(requested) ? requested : initialPage
+    return normalizePortalView(raw,session.role,allowed) || initialPage
   })
-  useEffect(() => { if (!allowed.includes(page)) setPage(initialPage) }, [allowed, initialPage, page])
+  const [routeKey,setRouteKey]=useState(0)
+  function setPage(raw,options={}){
+    const next=normalizePortalView(raw,session.role,allowed)
+    if(!next)return false
+    const query=new URLSearchParams({view:next})
+    if(options.month&&['timesheet','my-hours'].includes(next))query.set('month',options.month)
+    if(raw==='reports'&&next==='overview')query.set('section','reports')
+    if(options.notification&&next==='timesheet')query.set('section','submitted')
+    const url='/?'+query.toString()
+    if(window.location.pathname+window.location.search!==url){window.history.pushState(null,'',url);setRouteKey(k=>k+1)}
+    setPageState(next);window.scrollTo({top:0,behavior:'instant'});return true
+  }
+  useEffect(()=>{const back=()=>{const raw=new URLSearchParams(window.location.search).get('view');setPageState(normalizePortalView(raw,session.role,allowed)||initialPage);setRouteKey(k=>k+1);window.scrollTo({top:0,behavior:'instant'})};window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[session.role,allowed.join(','),initialPage])
+  useEffect(() => { if (!allowed.includes(page)) setPageState(initialPage) }, [allowed, initialPage, page])
   const content = page === 'overview' ? <OverviewPage session={session} navigate={setPage} />
     : page === 'attendance' ? <AttendancePage session={session} />
       : page === 'employees' ? <EmployeesPage session={session} />
@@ -1098,11 +1114,12 @@ function UnifiedPortal({ session, onLogout }) {
           : page === 'times' ? <TimesPage session={session} />
             : page === 'worksites' ? <WorksitesPage />
               : page === 'corrections' ? <CorrectionsPage session={session} />
+              : page === 'correction-inbox' ? <CorrectionsPage session={session} />
                 : page === 'reports' ? <ReportsPage />
                   : page === 'settings' ? <SettingsPage />
                   : page === 'private-audit' && privateAuditAccess ? <PrivateOwnerAudit accountId={session.userId || session.id} />
                     : <OverviewPage session={session} navigate={setPage} />
-  return <PortalShell session={session} page={page} setPage={setPage} onLogout={onLogout} privateAuditAccess={privateAuditAccess}>{content}</PortalShell>
+  return <PortalShell session={session} page={page} setPage={setPage} onLogout={onLogout} privateAuditAccess={privateAuditAccess}><div key={routeKey} className="portal-route-content">{content}</div></PortalShell>
 }
 
 export default function App() {

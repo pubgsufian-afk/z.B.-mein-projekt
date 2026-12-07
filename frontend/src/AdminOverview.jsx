@@ -278,6 +278,8 @@ export default function AdminOverview({ session, navigate }) {
     } finally { setLoadingReports(false) }
   }, [])
 
+  useEffect(()=>{const params=new URLSearchParams(window.location.search);if(isAdmin&&(params.get('section')==='reports'||params.get('view')==='reports')){setReportMode('history');loadReports()}},[isAdmin,loadReports])
+
   const closeReportDialog = useCallback(() => {
     setReportMode('')
     setEditingReport(null)

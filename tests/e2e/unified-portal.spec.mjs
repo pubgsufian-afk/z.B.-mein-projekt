@@ -883,9 +883,8 @@ for (const role of ['admin', 'employee']) {
     await expectNoHorizontalPageOverflow(page)
     await page.screenshot({ path: scheduleScreenshot(`${testInfo.project.name}-${role}-large`), fullPage: true })
     await page.reload()
-    const homeTitle = { employee: 'Stempeluhr', admin: 'Übersicht' }[role]
-    await expect(page.getByRole('heading', { name: homeTitle, exact: true })).toBeVisible()
-    await openSchedule()
+    // Navigation retains the active view after reload; scale must also survive.
+    await expect(page).toHaveURL(/view=schedule/)
     await expect(size).toHaveValue('1.5')
     await page.getByRole('button', { name: 'Standardgröße' }).click()
     await expect(size).toHaveValue('1')

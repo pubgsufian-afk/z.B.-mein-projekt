@@ -1,0 +1,96 @@
+/* Consistent touch targets, alignment and spacing. Loaded after the original theme. */
+.portal-route-content,.timesheet-page,.timesheet-page>.panel,.signature-panel{min-width:0;max-width:100%}
+.app-shell .timesheet-filter .filter-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.app-shell .filter-grid label,.app-shell .form-grid label{min-width:0;max-width:100%}
+.app-shell .filter-grid input,.app-shell .filter-grid select,.app-shell .form-grid input,.app-shell .form-grid select,.self-service-view input[type=month]{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+input[type=date],input[type=time],input[type=month],input[type=datetime-local]{min-inline-size:0;max-inline-size:100%}
+input::-webkit-date-and-time-value{text-align:left;min-width:0}
+.timesheet-page .timesheet-filter-actions{display:grid;gap:14px;padding:14px 18px 0;min-width:0}
+.timesheet-page .timesheet-action-group{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:stretch}
+.timesheet-page .timesheet-export-actions{border-top:1px solid var(--border);padding-top:14px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+.timesheet-export-actions>small{grid-column:1/-1}
+.timesheet-page .timesheet-action-group>button,.timesheet-page .filter-grid>button,.signature-panel button,.personal-timesheet-toolbar>button,.portal-notices button{min-width:0;min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35;padding:10px 12px}
+.timesheet-page .timesheet-action-group>button{width:100%;margin:0}
+.timesheet-page .timesheet-editor .button-row{display:flex;gap:10px;flex-wrap:wrap}
+.signature-panel{padding:18px;display:grid;gap:12px;scroll-margin-top:120px}
+.signature-panel h2,.signature-panel p,.signature-document p{margin:0}
+.signature-period{color:var(--gold-bright);font-weight:750}
+.signature-panel>button{justify-self:start}
+.signature-hours-table{overflow:auto;max-width:100%;min-width:0;border:1px solid var(--border);border-radius:10px}
+.signature-hours-table table{min-width:460px;width:100%}
+.signature-hours-table th,.signature-hours-table td{padding:9px 10px}
+.signature-form,.signature-pad,.signature-document{display:grid;gap:12px;min-width:0}
+.signature-form{border-top:1px solid var(--border);padding-top:14px}
+.signature-panel .signature-confirmation{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:10px;font-size:14px;line-height:1.5}
+.signature-panel .signature-confirmation input[type=checkbox]{appearance:auto;width:20px;height:20px;min-height:20px;margin:2px 0 0;padding:0;accent-color:var(--gold)}
+.signature-pad canvas{box-sizing:border-box;max-width:100%;height:auto;min-height:120px}
+.signature-pad>button{justify-self:start}
+.signature-document{border-top:1px solid var(--border);padding:14px 0;overflow-wrap:anywhere}
+.signature-document>button{justify-self:start}
+.portal-notices{padding:16px;display:grid;gap:12px}
+.portal-notices .page-heading{padding:0 0 12px;min-height:0}
+.portal-notices .notice-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.portal-notices .notice-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.portal-notices .notice-tabs button,.portal-notices .notice-tools button{width:100%;margin:0}
+.portal-notice-entry{padding:14px 10px;border:1px solid var(--border);border-radius:12px}
+.portal-notices .portal-notice-entry .portal-message-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold-bright,#efc75e);outline-offset:3px}
+@media(max-width:1100px){.app-shell .timesheet-filter .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){
+ .app-shell .timesheet-filter .filter-grid{grid-template-columns:minmax(0,1fr)}
+ .timesheet-page{gap:12px}
+ .timesheet-page .timesheet-filter-actions{padding:14px 18px 0}
+ .timesheet-page .timesheet-action-group{grid-template-columns:minmax(0,1fr)}
+ .timesheet-page .timesheet-export-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .timesheet-export-actions>button:first-of-type{grid-column:1/-1}
+ .timesheet-page .timesheet-editor .button-row{display:grid;grid-template-columns:minmax(0,1fr)}
+ .timesheet-page .timesheet-editor .button-row>button{width:100%;min-height:44px}
+ .signature-panel>button,.signature-pad>button,.signature-document>button{width:100%}
+ .personal-timesheet-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ .personal-timesheet-toolbar label,.personal-timesheet-toolbar button{width:100%;max-width:100%}
+ .app-shell .topbar-title p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+ .app-shell .topbar{gap:8px}
+ .app-shell .topbar-title h1{font-size:clamp(15px,4vw,20px);line-height:1.2;overflow-wrap:normal}
+ .app-shell .topbar .account-chip{flex-shrink:0}
+ .portal-notices .notice-tabs button{font-size:12px;padding-inline:5px}
+}
+
+@media(max-width:600px){
+ .signature-hours-table{border:0;overflow:visible}
+ .signature-hours-table table,.signature-hours-table tbody{display:block;width:100%;min-width:0}
+ .signature-hours-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .signature-hours-table tbody{display:grid;gap:8px}
+ .signature-hours-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+ .signature-hours-table td{display:grid;gap:3px;white-space:normal;min-width:0;padding:2px 0;border:0;font-size:13px}
+ .signature-hours-table td:before{content:attr(data-label);font-size:11px;color:var(--muted)}
+ .signature-hours-table td:first-child{grid-column:1/-1;color:var(--gold-bright);font-weight:750}
+}
+
+.signature-total{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.signature-total strong{color:var(--gold-bright);font-size:17px}
+.signature-days{border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0}
+.signature-days summary{cursor:pointer;line-height:1.5;font-weight:700;min-height:32px}
+.signature-days[open] .signature-hours-table{margin-top:10px}
+
+/* Grouped navigation: preserve the dark/gold theme and keep related areas together. */
+.app-shell .sidebar nav{display:flex;flex-direction:column;align-items:stretch;gap:16px;padding:14px 12px;min-height:0}
+.portal-nav-group{display:grid;gap:4px;min-width:0}
+.portal-nav-group + .portal-nav-group{border-top:1px solid var(--border);padding-top:12px}
+.portal-nav-group h2{margin:0 12px 4px;color:var(--muted);font-size:11px;font-weight:750;line-height:1.4;text-transform:uppercase;letter-spacing:.065em}
+.app-shell .sidebar .portal-nav-group button{width:100%;min-width:0;min-height:44px;padding:10px 12px;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.app-shell .sidebar .portal-nav-group .nav-dot{flex:0 0 7px}
+.app-shell .sidebar .portal-nav-group button.active{font-weight:800}
+@media(max-width:720px){
+ .employee-kiosk-shell .employee-kiosk-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .employee-kiosk-shell .employee-kiosk-nav button{min-width:0;min-height:65px;padding:8px 4px;font-size:12px;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
+}
+@media(max-width:350px){.employee-kiosk-shell .employee-kiosk-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Device activation belongs in the bell, not as a floating overlay on work pages. */
+body>.habun-push-card{display:none}
+.portal-push-settings[hidden],.portal-push-settings:empty{display:none!important}
+.portal-push-settings{width:100%;min-width:0;margin:0 auto 12px}
+.employee-kiosk-shell>.portal-push-settings{width:min(100%,760px);margin-top:12px}
+.portal-push-settings>.habun-push-card{position:static;transform:none;width:100%;max-width:100%;margin:0;box-shadow:none;pointer-events:auto}
+.portal-push-settings .habun-push-card>div:first-child{min-width:0;overflow-wrap:anywhere}
+.portal-push-settings .habun-push-card-actions{flex-wrap:wrap}
