@@ -284,6 +284,7 @@ test('legacy admin reports and corrections notifications open real destinations'
  await page.getByRole('button',{name:/^Benachrichtigungen/}).click()
  await page.getByRole('button',{name:'Öffnen',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Gespeicherte Berichte'})).toBeVisible()
+ await page.getByRole('button',{name:'Dialog schließen'}).click()
  notices[0].url='/?view=corrections'
  await page.getByRole('button',{name:/^Benachrichtigungen/}).click()
  await page.getByRole('button',{name:'Öffnen',exact:true}).click()

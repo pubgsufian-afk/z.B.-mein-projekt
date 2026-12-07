@@ -65,3 +65,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
  .signature-hours-table td:before{content:attr(data-label);font-size:11px;color:var(--muted)}
  .signature-hours-table td:first-child{grid-column:1/-1;color:var(--gold-bright);font-weight:750}
 }
+
+.signature-total{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.signature-total strong{color:var(--gold-bright);font-size:17px}
+.signature-days{border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0}
+.signature-days summary{cursor:pointer;line-height:1.5;font-weight:700;min-height:32px}
+.signature-days[open] .signature-hours-table{margin-top:10px}
