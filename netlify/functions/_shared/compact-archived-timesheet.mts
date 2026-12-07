@@ -1,5 +1,7 @@
 import { PDFArray, PDFDocument, PDFName, PDFRawStream, StandardFonts, decodePDFRawStream, rgb } from 'pdf-lib'
 
+import { signatureBox, signatureScale, signatureSubject, signatureX, signatureY } from './timesheet-signature-layout.mts'
+
 // Only recognize the exact older HABUN monthly PDF geometry.
 // Keep the signed original immutable; never regenerate from live hours.
 function pageStream(page:any):string{
@@ -13,12 +15,51 @@ function hasRect(stream:string,x:number,y:number,w:number,h:number){
 const stampPattern=/q\s+BT\n(?:(?!ET\nQ)[\s\S])*?1 0 0 1 164\.5 50 Tm\n(?:(?!ET\nQ)[\s\S])*?ET\nQ/g
 export async function normalizeSinglePageTimestamp(bytes:Uint8Array,stamp:string):Promise<Uint8Array|null>{
  const pdf=await PDFDocument.load(bytes)
- if(pdf.getSubject()==='HABUN personal signature v2'||pdf.getPageCount()!==1)return null
+ if([signatureSubject,'HABUN personal signature v2'].includes(pdf.getSubject()||'')||pdf.getPageCount()!==1)return null
  const page=pdf.getPage(0),stream=pageStream(page)
  if(page.getWidth()!==595||page.getHeight()!==842||!hasRect(stream,157.5,40,280,133)||(stream.match(stampPattern)||[]).length!==1)return null
  page.node.set(PDFName.of('Contents'),pdf.context.register(pdf.context.flateStream(stream.replace(stampPattern,''))))
  const font=await pdf.embedFont(StandardFonts.Helvetica)
  page.drawText(stamp,{x:164.5,y:50,font,size:8,color:rgb(.12,.12,.12)})
+ return pdf.save()
+}
+// Reposition only the known single-page signature drawing operations. The
+// signature image and encoded text are reused verbatim; nothing is redrawn.
+export async function repositionSinglePageSignature(bytes:Uint8Array):Promise<Uint8Array|null>{
+ const pdf=await PDFDocument.load(bytes)
+ if(pdf.getSubject()===signatureSubject||pdf.getPageCount()!==1)return null
+ const page=pdf.getPage(0)
+ if(page.getWidth()!==595||page.getHeight()!==842||page.getRotation().angle!==0)return null
+ const stream=pageStream(page)
+ if(!hasRect(stream,157.5,40,280,133))return null
+ // Match the innermost balanced graphics-state groups independently. A
+ // copied page can have an outer q/Q wrapper or multiple content streams.
+ const groups:{start:number,end:number,body:string}[]=[]
+ const stack:number[]=[]
+ for(const m of stream.matchAll(/^(q|Q)[ \t]*\r?$/gm)){
+  if(m[1]==='q')stack.push(m.index!)
+  else if(stack.length){
+   const start=stack.pop()!,end=m.index!+m[0].length
+   const body=stream.slice(start,end)
+   if(!/^q[ \t]*\r?$/m.test(body.slice(body.indexOf('\n')+1)))groups.push({start,end,body})
+  }
+ }
+ const predicates=[
+  (v:string)=>hasRect(v,157.5,40,280,133),
+  (v:string)=>v.includes('1 0 0 1 164.5 156 Tm'),
+  (v:string)=>v.includes('1 0 0 1 165.5 78 cm'),
+  (v:string)=>v.includes('1 0 0 1 164.5 65 Tm'),
+  (v:string)=>v.includes('1 0 0 1 164.5 50 Tm'),
+ ]
+ const selected=predicates.map(predicate=>groups.filter(g=>predicate(g.body)))
+ if(selected.some(matches=>matches.length!==1))return null
+ const ordered=selected.map(matches=>matches[0]).sort((a,b)=>b.start-a.start)
+ if(new Set(ordered.map(g=>g.start)).size!==5)return null
+ const matrix=signatureScale+' 0 0 '+signatureScale+' '+(signatureBox.x-157.5*signatureScale)+' '+(signatureBox.y-40*signatureScale)+' cm'
+ let transformed=stream
+ for(const g of ordered)transformed=transformed.slice(0,g.start)+'q\n'+matrix+'\n'+g.body+'\nQ'+transformed.slice(g.end)
+ page.node.set(PDFName.of('Contents'),pdf.context.register(pdf.context.flateStream(transformed)))
+ pdf.setSubject(signatureSubject)
  return pdf.save()
 }
 export async function compactArchivedTimesheet(bytes:Uint8Array,month:string,stamp?:string):Promise<Uint8Array|null>{
@@ -59,14 +100,15 @@ export async function compactArchivedTimesheet(bytes:Uint8Array,month:string,sta
  const signatureOps=b.slice(signatureStart)
  if(stamp&&(signatureOps.match(stampPattern)||[]).length!==1)return null
  setStream(second,stamp?signatureOps.replace(stampPattern,''):signatureOps)
- const signature=await result.embedPage(second,{left:0,bottom:39,right:595,top:174})
- page.drawPage(signature,{x:0,y:39,width:595,height:135})
+ const signature=await result.embedPage(second,{left:156.5,bottom:39,right:438.5,top:174})
+ page.drawPage(signature,{x:signatureX(156.5),y:signatureY(39),width:282*signatureScale,height:135*signatureScale})
  setStream(first,footers[0])
  const footer=await result.embedPage(first,{left:0,bottom:0,right:595,top:33})
  page.drawPage(footer,{x:0,y:0,width:595,height:33})
  const font=await result.embedFont(StandardFonts.Helvetica)
- if(stamp)page.drawText(stamp,{x:164.5,y:50,font,size:8,color:rgb(.12,.12,.12)})
+ if(stamp)page.drawText(stamp,{x:signatureX(164.5),y:signatureY(50),font,size:8*signatureScale,color:rgb(.12,.12,.12)})
  page.drawText('Einseitige Druckkopie des unterschriebenen Archivoriginals',{x:12,y:9,font,size:6.5,color:rgb(.35,.35,.35)})
  result.setTitle('Stundenzettel '+month+' - einseitige Druckkopie')
+ result.setSubject(signatureSubject)
  return result.save()
 }
