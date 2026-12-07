@@ -26,7 +26,7 @@ export async function drawAdminRemark(pdf:PDFDocument,page:any,remark:any,y:numb
  // Two lines, preserve all accepted text including long words.
  let lines=[''],size=8
  const wrap=()=>{lines=[''];for(const ch of value){const i=lines.length-1;if(font.widthOfTextAtSize(lines[i]+ch,size)>560)lines.push(ch);else lines[i]+=ch}}
- wrap();while(lines.length>2&&size>5){size-=.25;wrap()}
+ wrap();while(lines.length>2&&size>4.5){size-=.25;wrap()}
  if(lines.length>2)throw Error('Bemerkung passt nicht ins PDF.')
  lines.forEach((s,i)=>page.drawText(s,{x:17,y:y+10-i*8,font,size,color}))
 }
