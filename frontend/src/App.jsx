@@ -1,4 +1,4 @@
-import { normalizePortalView } from './portal-navigation.js'
+import { normalizePortalView, groupPortalNavigation } from './portal-navigation.js'
 import { getScheduleDisplayScale, saveScheduleDisplayScale } from './schedule-display-preferences.mjs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { plannedNetMinutes } from './timesheet-utils.js'
@@ -317,7 +317,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
       <aside className={`sidebar ${drawer ? 'open' : ''}`}>
         <Brand />
         <nav aria-label="Hauptnavigation">
-          {items.filter(item => !item.hidden).map((item) => <button key={item.key} className={page === item.key ? 'active' : ''} onClick={() => navigate(item.key)}><span className="nav-dot" />{item.label}</button>)}
+          {groupPortalNavigation(items).map(group=><section className="portal-nav-group" key={group.label} aria-label={group.label}><h2>{group.label}</h2>{group.items.map(item=><button type="button" key={item.key} className={page===item.key?'active':''} aria-current={page===item.key?'page':undefined} onClick={()=>navigate(item.key)}><span className="nav-dot" aria-hidden="true"/>{item.label}</button>)}</section>)}
         </nav>
         <div className="sidebar-footer"><Status tone="gold">{ROLE_LABELS[session.role]}</Status><button className="text-button light" onClick={secureLogout}>Abmelden</button></div>
       </aside>

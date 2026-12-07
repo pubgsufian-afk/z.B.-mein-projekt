@@ -16,3 +16,21 @@ export function normalizePortalView(view,role,allowed){
  if(candidate==='reports'&&['owner','admin'].includes(role)&&allowed.includes('overview'))return 'overview'
  return allowed.includes(candidate)?candidate:null
 }
+
+/* Presentation only. The existing role-filtered navigation remains the authority.
+   The fallback group prevents new authorized destinations from disappearing. */
+const groups=[
+ {label:'Tagesgeschäft',keys:['overview','attendance','schedule','time-off']},
+ {label:'Arbeitszeiten',keys:['timesheet','stamp-log','times','my-hours','corrections','correction-inbox']},
+ {label:'Personal & Dokumente',keys:['employees','mailbox','personnel','daily-reports','reports']},
+ {label:'Verwaltung',keys:['worksites','settings','private-audit']}
+]
+export function groupPortalNavigation(items){
+ const visible=items.filter(item=>!item.hidden||item.key==='correction-inbox')
+ const byKey=new Map(visible.map(item=>[item.key,item]))
+ const grouped=groups.map(group=>({label:group.label,items:group.keys.map(key=>byKey.get(key)).filter(Boolean)})).filter(group=>group.items.length)
+ const assigned=new Set(grouped.flatMap(group=>group.items.map(item=>item.key)))
+ const extra=visible.filter(item=>!assigned.has(item.key))
+ if(extra.length)grouped.push({label:'Weitere Bereiche',items:extra})
+ return grouped
+}
