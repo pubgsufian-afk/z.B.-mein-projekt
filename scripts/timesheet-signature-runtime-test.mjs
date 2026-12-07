@@ -40,7 +40,7 @@ function signature(blank=false){
  return 'data:image/png;base64,'+Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]).toString('base64')
 }
 const sig=signature()
-let handler,notificationHandler
+let handler,notificationHandler,archiveHandler
 async function getDoc(id){return (await pool.query('SELECT * FROM timesheet_signatures WHERE id=$1',[id])).rows[0]}
 async function bytes(response){return Buffer.from(await (await expectStatus(response,200)).arrayBuffer())}
 async function checkPdf(buf,minImages){
@@ -65,9 +65,9 @@ function checkMonthlyText(buf,days,total,name,calendarMonth=month){
  assert.ok(totalWord&&Number(totalWord[1])<842-173,'Total and signature must not overlap')
 }
 try{
- const bundled=await build({stdin:{contents:"export {default as signatureHandler} from './netlify/functions/timesheet-signatures.mts'; export {default as notificationHandler} from './netlify/functions/portal-notifications.mts'",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
+ const bundled=await build({stdin:{contents:"export {default as signatureHandler} from './netlify/functions/timesheet-signatures.mts'; export {default as notificationHandler} from './netlify/functions/portal-notifications.mts'; export {default as archiveHandler} from './netlify/functions/admin-document-archive.mts'",resolveDir:process.cwd()},bundle:true,format:'esm',platform:'node',packages:'external',write:false,plugins:[{name:'mock-identity-and-push',setup(c){c.onResolve({filter:/^@netlify\/(identity|database|blobs)$|^\.\/(push-core|registration-email-guard)\.mts$/},a=>({path:a.path,namespace:'mock'}));c.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:mocks[a.path],loader:'js'}))}}]})
  await writeFile(tmp,bundled.outputFiles[0].text)
- const handlers=await import(pathToFileURL(tmp));handler=handlers.signatureHandler;notificationHandler=handlers.notificationHandler
+ const handlers=await import(pathToFileURL(tmp));handler=handlers.signatureHandler;notificationHandler=handlers.notificationHandler;archiveHandler=handlers.archiveHandler
  for(const [id,name] of [['a','Şivan Çelik'],['b','Test Zwei'],['admin','Verwaltung Test'],['owner','Chef Test']]){
    const count=id==='a'?30:2
    for(let day=1;day<=count;day++)await pool.query("INSERT INTO timesheet_entries(id,employee_user_id,employee_name,work_date,start_time,end_time,pause_minutes,net_minutes,created_by,updated_by) VALUES($1,$2,$3,$4,'07:00','17:00',30,570,'test','test')",[id+day,id,name,month+'-'+String(day).padStart(2,'0')])
@@ -123,11 +123,8 @@ try{
  const stale=await call('download&id='+id);assert.match(stale.headers.get('content-disposition'),/ALTE-VERSION/)
  assert.equal(hashBytes(await bytes(stale)),hashBytes(original))
  await expectStatus(await call('mine',input),409)
- const revised=await (await expectStatus(await call('mine',{...input,revision:outdated.revision}),201)).json()
- select('owner');await expectStatus(await call('mine',{action:'admin',id:revised.id,signature:sig,confirmed:true}),403)
- // A modified archive must never be returned.
- await pool.query("UPDATE timesheet_signatures SET employee_pdf_sha256=$2 WHERE id=$1",[revised.id,'0'.repeat(64)])
- await expectStatus(await call('download&id='+revised.id),500)
+ assert.equal(outdated.canSign,false)
+ await expectStatus(await call('mine',{...input,revision:outdated.revision}),409)
  // Exercise short months, leap February and a maximum-length month through the real signing endpoint.
  select('a')
  for(const [selectedMonth,days] of [['2025-02',28],['2024-02',29],['2025-12',31]]){
@@ -197,6 +194,42 @@ try{
  assert.equal(hashBytes(await bytes(await call('download&id='+id+'&original=1'))),oldHash)
  await expectStatus(await call('mine',{...remark,remark:''}),200)
  console.log('PASS: archived two-page PDF converted for authorized downloads; original bytes unchanged and accessible.')
+ // A trash action reopens the month even for the same revision; originals stay intact.
+ const change=(action,docId)=>archiveHandler(new Request('https://example.test/api/admin-document-archive',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,source:'timesheet',id:docId,confirmed:true})}),{deploy:{context:'deploy-preview'}})
+ select('a');await expectStatus(await change('trash',id),403)
+ select('admin');await expectStatus(await change('trash',id),200)
+ select('a');let reopened=await (await call()).json()
+ assert.equal(reopened.canSign,true);assert.equal(reopened.documents.length,0)
+ await expectStatus(await call('download&id='+id),404)
+ // Reset the isolated test entry to the exact original revision.
+ await pool.query("UPDATE timesheet_entries SET net_minutes=570 WHERE id='a1'")
+ reopened=await (await call()).json();assert.equal(reopened.revision,mine.revision)
+ const competing=await Promise.all([call('mine',input),call('mine',input)])
+ assert.deepEqual(competing.map(r=>r.status).sort(),[201,409])
+ const revised=await competing.find(r=>r.status===201).json()
+ assert.notEqual(revised.id,id)
+ assert.equal((await getDoc(id)).employee_pdf_sha256,oldHash)
+ assert.equal((await (await call()).json()).canSign,false)
+ select('admin');await expectStatus(await change('restore',id),409)
+ assert.equal(hashBytes(await bytes(await call('download&id='+id+'&original=1'))),oldHash)
+ await expectStatus(await change('trash',revised.id),200)
+ await expectStatus(await change('restore',id),200)
+ select('a');assert.equal((await (await call()).json()).canSign,false)
+ select('admin');await expectStatus(await change('trash',id),200)
+ select('a');assert.equal((await (await call()).json()).canSign,true)
+ const replacement=await (await expectStatus(await call('mine',input),201)).json()
+ await expectStatus(await call('mine',input),409)
+ select('owner');await expectStatus(await call('mine',{action:'admin',id:replacement.id,signature:sig,confirmed:true}),403)
+ // A modified archive must never be returned.
+ await pool.query("UPDATE timesheet_signatures SET employee_pdf_sha256=$2 WHERE id=$1",[replacement.id,'0'.repeat(64)])
+ await expectStatus(await call('download&id='+replacement.id),500)
+ // Admins may also reopen their own month, but cannot sign as another person.
+ const own=await (await call()).json()
+ await expectStatus(await change('trash',own.documents[0].id),200)
+ const reopenedOwner=await (await call()).json();assert.equal(reopenedOwner.canSign,true)
+ await expectStatus(await call('mine',{...input,revision:reopenedOwner.revision}),201)
+ await expectStatus(await call('mine',{...input,revision:reopenedOwner.revision}),409)
+ console.log('PASS: monthly lock, trash/recreate same revision, concurrent requests, restore conflict, originals and personal admin signature.')
  // The actual bell endpoint must expose older messages only to their recipient.
  const bell=(query='',body)=>notificationHandler(new Request('https://example.test/api/portal-notifications'+query,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}))
  await pool.query("INSERT INTO portal_notifications(recipient_user_id,event_key,title,body,url,created_at) SELECT 'a','own:'||i,'Test','Personal','/?view=mailbox',now()-i*interval '1 second' FROM generate_series(1,105) i")

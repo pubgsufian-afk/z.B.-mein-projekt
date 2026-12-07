@@ -17,6 +17,8 @@ import { notifyPortalAdmins } from './_shared/portal-notification-service.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
 import { isSignatureAdmin, canReadSignature, hashBytes, signatureMonth, berlinMonth, timesheetRevision, parseSignature } from './_shared/timesheet-signature-policy.mjs'
 
+import { activeSignature, hasActiveSignature, withSignatureMonthLock } from './_shared/timesheet-active-signatures.mts'
+
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'}
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
 const columns='id, employee_user_id, employee_name, month_key, revision, total_minutes, employee_signed_at, admin_name, admin_signed_at'
@@ -81,7 +83,7 @@ async function handle(request:Request,context:Context){
       if(action==='download'){
         const id=url.searchParams.get('id')||''
         if(!uuid.test(id))return json({message:'Ungültiges Dokument.'},400)
-        const result=await db.pool.query('SELECT * FROM timesheet_signatures WHERE id=$1 AND (employee_user_id=$2 OR $3::boolean)',[id,actor.userId,admin])
+        const result=await db.pool.query('SELECT * FROM timesheet_signatures s WHERE id=$1 AND ($3::boolean OR (employee_user_id=$2 AND '+activeSignature+'))',[id,actor.userId,admin])
         const row=result.rows[0]
         if(!canReadSignature(actor,row))return json({message:'Dokument nicht gefunden.'},404)
         // Always return the immutable personal signature, never an old countersigned copy.
@@ -119,12 +121,12 @@ async function handle(request:Request,context:Context){
       if(action==='list'){
         if(!admin)return json({message:'Keine Berechtigung.'},403)
         const selected=String(url.searchParams.get('employeeUserId')||'').trim().slice(0,180)
-        const [result,entries]=await Promise.all([db.pool.query('SELECT '+columns+" FROM timesheet_signatures WHERE month_key=$1 AND ($2='' OR employee_user_id=$2) ORDER BY employee_signed_at DESC",[month,selected]),listTimesheetEntries({...range,...(selected?{employeeUserId:selected}:{})})])
+        const [result,entries]=await Promise.all([db.pool.query('SELECT '+columns+" FROM timesheet_signatures s WHERE month_key=$1 AND ($2='' OR employee_user_id=$2) AND "+activeSignature+" ORDER BY employee_signed_at DESC",[month,selected]),listTimesheetEntries({...range,...(selected?{employeeUserId:selected}:{})})])
         const groups=new Map<string,TimesheetEntry[]>()
         for(const entry of entries){if(entry.employeeUserId){const group=groups.get(entry.employeeUserId)||[];group.push(entry);groups.set(entry.employeeUserId,group)}}
         const revisions=new Map([...groups].map(([id,rows])=>[id,timesheetRevision(rows)]))
         const documents=result.rows.map(row=>publicRow(row,revisions.get(row.employee_user_id)||''))
-        const signed=new Set(result.rows.filter(row=>row.revision===revisions.get(row.employee_user_id)).map(row=>row.employee_user_id))
+        const signed=new Set(result.rows.map(row=>row.employee_user_id))
         return json({documents,missing:[...groups].filter(([id])=>!signed.has(id)).map(([,rows])=>({name:rows[0].employeeName}))})
       }
       const entries=await listTimesheetEntries({...range,employeeUserId:actor.userId})
@@ -135,8 +137,8 @@ async function handle(request:Request,context:Context){
         return pdfResponse(await buildPdf(request,rows,range.from,range.to,true),month,'Vorschau')
       }
       if(action!=='mine')return json({message:'Unbekannte Aktion.'},400)
-      const result=await db.pool.query('SELECT '+columns+' FROM timesheet_signatures WHERE employee_user_id=$1 AND month_key=$2 ORDER BY employee_signed_at DESC',[actor.userId,month])
-      return json({revision,rows:rows.map(r=>({date:r.workDate,start:r.start,end:r.end,pauseMinutes:r.pauseMinutes,netMinutes:r.netMinutes})),canSign:month<berlinMonth()&&entries.length>0,documents:result.rows.map(row=>publicRow(row,revision))})
+      const result=await db.pool.query('SELECT '+columns+' FROM timesheet_signatures s WHERE employee_user_id=$1 AND month_key=$2 AND '+activeSignature+' ORDER BY employee_signed_at DESC',[actor.userId,month])
+      return json({revision,rows:rows.map(r=>({date:r.workDate,start:r.start,end:r.end,pauseMinutes:r.pauseMinutes,netMinutes:r.netMinutes})),canSign:month<berlinMonth()&&entries.length>0&&!result.rows.length,documents:result.rows.map(row=>publicRow(row,revision))})
     }
     if(request.method!=='POST')return json({message:'Methode nicht erlaubt.'},405)
     try{verifyRequestOrigin(request)}catch{return json({message:'Ungültige Anfragequelle.'},403)}
@@ -163,14 +165,19 @@ async function handle(request:Request,context:Context){
       if(!entries.length||revision!==body.revision)return json({message:'Stunden haben sich geändert. Bitte erneut prüfen.'},409)
       const employeeName=clean(entries[0].employeeName)
       if(!employeeName)return json({message:'Mitarbeitername fehlt.'},409)
+      if(await hasActiveSignature(db.pool,actor.userId,month))return json({message:'Für diesen Monat gibt es bereits einen Stundenzettel. Nur die Administration kann ihn im Archiv in den Papierkorb verschieben und die Erstellung wieder freigeben.'},409)
       const image=verifiedInk(body.signature), now=new Date(), id=randomUUID()
       const rows=rollupDailyTimesheetRows(entries)
       const unsigned=await buildPdf(request,rows,range.from,range.to,true)
       const bytes=await drawSignature(unsigned,image,employeeName,now)
       // Re-read after PDF creation; the archived version never changes even if the source is edited later.
       if(timesheetRevision(await listTimesheetEntries({...range,employeeUserId:actor.userId}))!==revision)return json({message:'Stunden wurden inzwischen geändert. Bitte erneut prüfen.'},409)
-      const result=await db.pool.query('INSERT INTO timesheet_signatures(id,employee_user_id,employee_name,month_key,revision,total_minutes,employee_signed_at,employee_pdf_base64,employee_pdf_sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(employee_user_id,month_key,revision) DO NOTHING RETURNING id',[id,actor.userId,employeeName,month,revision,rows.reduce((s,r)=>s+r.netMinutes,0),now,bytes.toString('base64'),hashBytes(bytes)])
-      if(!result.rows.length)return json({message:'Diese Version wurde bereits unterschrieben. Bitte aktualisieren.'},409)
+      const created=await withSignatureMonthLock(db.pool,actor.userId,month,async client=>{
+        if(await hasActiveSignature(client,actor.userId,month))return false
+        await client.query('INSERT INTO timesheet_signatures(id,employee_user_id,employee_name,month_key,revision,total_minutes,employee_signed_at,employee_pdf_base64,employee_pdf_sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[id,actor.userId,employeeName,month,revision,rows.reduce((s,r)=>s+r.netMinutes,0),now,bytes.toString('base64'),hashBytes(bytes)])
+        return true
+      })
+      if(!created)return json({message:'Für diesen Monat gibt es bereits einen Stundenzettel. Bitte aktualisieren.'},409)
       if(context.deploy?.context==='production')await notifyPortalAdmins({eventKey:'timesheet-signed:'+id,title:'HABUN – Stundenzettel',body:'Ein unterschriebener Stundenzettel wurde eingereicht.',url:'/?view=timesheet&month='+month})
       return json({id},201)
     }
