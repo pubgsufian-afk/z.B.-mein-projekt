@@ -53,6 +53,20 @@ async function checkPdf(buf,minImages){
  assert.ok(images.keys().length>=minImages,'Expected embedded signature images on last page')
  return pdf.getPageCount()
 }
+function checkRightLayout(buf,withRemark=false){
+ const bbox=execFileSync('pdftotext',['-bbox','-','-'],{input:buf,encoding:'utf8'})
+ const words=[...bbox.matchAll(/<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">([^<]+)<\/word>/g)].map(m=>({x:Number(m[1]),y:Number(m[2]),right:Number(m[3]),bottom:Number(m[4]),text:m[5]}))
+ const label=words.find(w=>w.text==='Eigene'&&w.y>650)
+ assert.ok(label&&label.x>345&&label.x<360,'Signature label must be in right-hand box')
+ const confirmation=words.filter(w=>Math.abs(w.y-label.y)<2&&w.x>=label.x)
+ assert.ok(confirmation.every(w=>w.right<583),'Confirmation text must fit inside the box')
+ if(withRemark){
+  const remarkLabel=words.find(w=>w.text==='Bemerkung:')
+  assert.ok(remarkLabel&&remarkLabel.x<30&&remarkLabel.y>650,'Remark belongs left of signature')
+  const remarkWords=words.filter(w=>w.y>=remarkLabel.y&&w.y<802&&w.x<345)
+  assert.ok(remarkWords.every(w=>w.right<333),'Remarks may not overlap the signature')
+ }
+}
 function checkMonthlyText(buf,days,total,name,calendarMonth=month){
  const content=execFileSync('pdftotext',['-layout','-','-'],{input:buf,encoding:'utf8'})
  for(let day=1;day<=days;day++)assert.ok(content.includes(String(day).padStart(2,'0')+'.'+calendarMonth.slice(-2)+'.'),'Missing calendar date '+day)
@@ -94,6 +108,7 @@ try{
  const original=await bytes(await call('download&id='+id));assert.equal(hashBytes(original),row.employee_pdf_sha256)
  await checkPdf(original,1)
  checkMonthlyText(original,30,'285:00','Şivan Çelik')
+ checkRightLayout(original)
  for(const who of ['b','m']){
    select(who);await expectStatus(await call('download&id='+id),404);await expectStatus(await call('list'),403)
    await expectStatus(await call('mine',{action:'admin',id,signature:sig,confirmed:true}),403)
@@ -136,6 +151,7 @@ try{
    const record=await (await expectStatus(await call('mine',{action:'employee',month:selectedMonth,revision:own.revision,signature:sig,confirmed:true},false,selectedMonth),201)).json()
    const signed=await bytes(await call('download&id='+record.id,undefined,false,selectedMonth))
    await checkPdf(signed,1)
+   checkRightLayout(signed)
    checkMonthlyText(signed,days,Math.floor(days*570/60)+':'+String(days*570%60).padStart(2,'0'),'Şivan Çelik',selectedMonth)
  }
  console.log('PASS: 28, 29, 30 and 31 calendar days, readable text, total and signature fit on one A4 page.')
@@ -162,6 +178,18 @@ try{
  p2.drawText('07.12.26, 13:27 Uhr (Berlin)',{x:164.5,y:50,font:f,size:8})
  const ink=await legacy.embedPng(Buffer.from(sig.split(',')[1],'base64'))
  p2.drawImage(ink,{x:165.5,y:78,width:204.8,height:64})
+ // Existing single-page v2 PDF: original image, name and timestamp must be reused.
+ const single=await PDFDocument.create()
+ const [oldPage]=await single.copyPages(legacy,[1]);single.addPage(oldPage)
+ single.setSubject('HABUN personal signature v2')
+ const oldSingle=Buffer.from(await single.save()),singleHash=hashBytes(oldSingle)
+ await pool.query('UPDATE timesheet_signatures SET employee_pdf_base64=$2,employee_pdf_sha256=$3 WHERE id=$1',[id,oldSingle.toString('base64'),singleHash])
+ select('a')
+ const singleCopy=await bytes(await call('download&id='+id))
+ checkRightLayout(singleCopy)
+ const singleText=execFileSync('pdftotext',['-layout','-','-'],{input:singleCopy,encoding:'utf8'})
+ assert.ok(singleText.includes('Testperson')&&singleText.includes('13:27 Uhr'))
+ assert.equal(hashBytes(await bytes(await call('download&id='+id+'&original=1'))),singleHash)
  const oldBytes=Buffer.from(await legacy.save()),oldHash=hashBytes(oldBytes)
  // Only disposable test data is changed; production never writes archived PDFs.
  await pool.query('UPDATE timesheet_signatures SET employee_pdf_base64=$2,employee_pdf_sha256=$3 WHERE id=$1',[id,oldBytes.toString('base64'),oldHash])
@@ -170,6 +198,7 @@ try{
  assert.match(copyResponse.headers.get('content-disposition'),/Druckkopie-einseitig/)
  const copy=Buffer.from(await copyResponse.arrayBuffer())
  assert.equal((await PDFDocument.load(copy)).getPageCount(),1)
+ checkRightLayout(copy)
  const extracted=execFileSync('pdftotext',['-layout','-','-'],{input:copy,encoding:'utf8'})
  for(let day=1;day<=30;day++)assert.ok(extracted.includes(String(day).padStart(2,'0')+'.11.'))
  for(const word of ['285:00 Std.','Testperson','Uhr','Einseitige Druckkopie'])assert.ok(extracted.includes(word),word)
@@ -186,12 +215,18 @@ try{
  await expectStatus(await call('mine',remark),200)
  const annotated=await bytes(await call('download&id='+id))
  assert.equal((await PDFDocument.load(annotated)).getPageCount(),1)
+ checkRightLayout(annotated,true)
  const annotatedText=execFileSync('pdftotext',['-layout','-','-'],{input:annotated,encoding:'utf8'})
  assert.ok(annotatedText.includes(remark.remark))
  assert.ok(annotatedText.includes('Bemerkung:'))
  assert.ok(!annotatedText.includes('Bemerkung der Administration'))
  assert.ok(!annotatedText.includes('separat von der persönlichen Bestätigung'))
  assert.equal(hashBytes(await bytes(await call('download&id='+id+'&original=1'))),oldHash)
+ const longRemark='W'.repeat(240)
+ await expectStatus(await call('mine',{...remark,remark:longRemark}),200)
+ const longCopy=await bytes(await call('download&id='+id));checkRightLayout(longCopy,true)
+ const longText=execFileSync('pdftotext',['-layout','-','-'],{input:longCopy,encoding:'utf8'})
+ assert.equal((longText.match(/W/g)||[]).length,240)
  await expectStatus(await call('mine',{...remark,remark:''}),200)
  console.log('PASS: archived two-page PDF converted for authorized downloads; original bytes unchanged and accessible.')
  // A trash action reopens the month even for the same revision; originals stay intact.

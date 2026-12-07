@@ -11,13 +11,15 @@ import { requirePortalRole } from './_shared/portal-role.mts'
 import { listTimesheetEntries, type TimesheetEntry } from './_shared/timesheet-repository.mts'
 import { buildPdf } from './timesheet-monthly-reports.mts'
 import { signatureTimestamp, remarksForRange, drawAdminRemark } from './_shared/timesheet-admin-remarks.mts'
-import { compactArchivedTimesheet, normalizeSinglePageTimestamp } from './_shared/compact-archived-timesheet.mts'
+import { compactArchivedTimesheet, normalizeSinglePageTimestamp, repositionSinglePageSignature } from './_shared/compact-archived-timesheet.mts'
 import { rollupDailyTimesheetRows } from '../../shared/timesheet-daily-rollup.mjs'
 import { notifyPortalAdmins } from './_shared/portal-notification-service.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
 import { isSignatureAdmin, canReadSignature, hashBytes, signatureMonth, berlinMonth, timesheetRevision, parseSignature } from './_shared/timesheet-signature-policy.mjs'
 
 import { activeSignature, hasActiveSignature, withSignatureMonthLock } from './_shared/timesheet-active-signatures.mts'
+
+import { signatureBox, signatureScale, signatureSubject, signatureX, signatureY } from './_shared/timesheet-signature-layout.mts'
 
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex'}
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers})
@@ -52,17 +54,16 @@ async function drawSignature(bytes:Uint8Array, image:Buffer, name:string, date:D
   const page=pdf.getPages().at(-1)!
   const color=rgb(.12,.12,.12)
   const ink=await pdf.embedPng(image)
-  const left=(page.getWidth()-280)/2
   const label='Eigene Arbeitszeiten vollständig und korrekt bestätigt'
   const stamp=signatureTimestamp(date)
-  pdf.setSubject('HABUN personal signature v2')
-  const size=Math.min(9,256/Math.max(1,font.widthOfTextAtSize(name,1)))
-  page.drawRectangle({x:left,y:40,width:280,height:133,borderColor:color,borderWidth:.6})
-  page.drawText(label,{x:left+7,y:156,size:8,font,color})
-  const scale=Math.min(246/ink.width,64/ink.height)
-  page.drawImage(ink,{x:left+8,y:78,width:ink.width*scale,height:ink.height*scale})
-  page.drawText(name,{x:left+7,y:65,size,font,color})
-  page.drawText(stamp,{x:left+7,y:50,size:8,font,color})
+  pdf.setSubject(signatureSubject)
+  const size=Math.min(9*signatureScale,220/Math.max(1,font.widthOfTextAtSize(name,1)))
+  page.drawRectangle({...signatureBox,borderColor:color,borderWidth:.6})
+  page.drawText(label,{x:signatureX(164.5),y:signatureY(156),size:Math.min(8*signatureScale,225/font.widthOfTextAtSize(label,1)),font,color})
+  const scale=signatureScale*Math.min(246/ink.width,64/ink.height)
+  page.drawImage(ink,{x:signatureX(165.5),y:signatureY(78),width:ink.width*scale,height:ink.height*scale})
+  page.drawText(name,{x:signatureX(164.5),y:signatureY(65),size,font,color})
+  page.drawText(stamp,{x:signatureX(164.5),y:signatureY(50),size:8*signatureScale,font,color})
   return Buffer.from(await pdf.save())
 }
 function storedBytes(base64:string,digest:string){
@@ -94,13 +95,15 @@ async function handle(request:Request,context:Context){
         if(url.searchParams.get('original')!=='1'){
           const stamp=signatureTimestamp(new Date(row.employee_signed_at))
           const compact=await compactArchivedTimesheet(original,row.month_key,stamp).catch(()=>null)
-          const normalized=compact||await normalizeSinglePageTimestamp(original,stamp).catch(()=>null)
+          const timestampCopy=compact?null:await normalizeSinglePageTimestamp(original,stamp).catch(()=>null)
+          const moved=compact?null:await repositionSinglePageSignature(timestampCopy||original).catch(()=>null)
+          const normalized=compact||moved||timestampCopy
           const remarks=range?await remarksForRange(range.from,range.to,[row.employee_user_id]):new Map()
           const remark=remarks.get(row.employee_user_id)
           if(remark?.remark){
             const pdf=await PDFDocument.load(normalized||original)
             if(pdf.getPageCount()!==1)throw Error('Unknown archive layout')
-            await drawAdminRemark(pdf,pdf.getPage(0),remark,175)
+            await drawAdminRemark(pdf,pdf.getPage(0),remark,175,Boolean(compact||moved||pdf.getSubject()===signatureSubject))
             return pdfResponse(await pdf.save(),row.month_key,kind+'-Druckkopie-mit-Bemerkung')
           }
           if(normalized)return pdfResponse(normalized,row.month_key,kind+'-Druckkopie-einseitig')
