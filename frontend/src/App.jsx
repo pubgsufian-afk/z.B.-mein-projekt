@@ -288,7 +288,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
   const secureLogout = async () => { await disconnectPushDevice().catch(() => {}); await onLogout() }
   const items = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role))
   const title = items.find((item) => item.key === page)?.label || 'Übersicht'
-  const navigate = (key) => { setPage(key); setDrawer(false) }
+  const navigate = (key) => { setPage(key); setDrawer(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
   if (session.role === 'employee') {
     return (
