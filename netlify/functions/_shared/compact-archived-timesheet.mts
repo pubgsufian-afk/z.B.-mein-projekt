@@ -30,7 +30,7 @@ export async function compactArchivedTimesheet(bytes:Uint8Array,month:string):Pr
  const totalStart=b.indexOf('q\n0.91 0.52 0.24 rg')
  const signatureStart=b.indexOf('q\n0.12 0.12 0.12 RG')
  if(totalStart<0||signatureStart<=totalStart)return null
- const totalOps=b.slice(totalStart,signatureStart).replace(/\s+Q\s*$/,'').trim()
+ const totalOps=b.slice(totalStart,signatureStart).trim()
  // The old pdf-lib save wraps pre-signature content in one outer q/Q.
  // Retain balanced individual operations only.
  const totalEnd=totalOps.lastIndexOf('ET\nQ')
