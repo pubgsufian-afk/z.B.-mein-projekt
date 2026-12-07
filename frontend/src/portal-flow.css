@@ -85,3 +85,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
  .employee-kiosk-shell .employee-kiosk-nav button{min-width:0;min-height:65px;padding:8px 4px;font-size:12px;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 }
 @media(max-width:350px){.employee-kiosk-shell .employee-kiosk-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Device activation belongs in the bell, not as a floating overlay on work pages. */
+body>.habun-push-card{display:none}
+.portal-push-settings[hidden],.portal-push-settings:empty{display:none!important}
+.portal-push-settings{width:100%;min-width:0;margin:0 auto 12px}
+.employee-kiosk-shell>.portal-push-settings{width:min(100%,760px);margin-top:12px}
+.portal-push-settings>.habun-push-card{position:static;transform:none;width:100%;max-width:100%;margin:0;box-shadow:none;pointer-events:auto}
+.portal-push-settings .habun-push-card>div:first-child{min-width:0;overflow-wrap:anywhere}
+.portal-push-settings .habun-push-card-actions{flex-wrap:wrap}

@@ -285,6 +285,7 @@ function PendingScreen({ session, onLogout }) {
 
 function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = false, children }) {
   const [drawer, setDrawer] = useState(false)
+  useEffect(()=>{const card=document.querySelector('[data-habun-push-card]');const host=document.getElementById('portal-push-settings');if(card&&host&&card.parentElement!==host)host.appendChild(card)},[session.userId,session.id,page])
   const secureLogout = async () => { await disconnectPushDevice().catch(() => {}); await onLogout() }
   const items = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role))
   const title = items.find((item) => item.key === page)?.label || 'Übersicht'
@@ -306,6 +307,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
           <button type="button" className={page === 'mailbox' ? 'active' : ''} onClick={() => navigate('mailbox')}>Postfach</button>
           <button type="button" className={page === 'daily-reports' ? 'active' : ''} onClick={() => navigate('daily-reports')}>Berichte</button>
         </nav>
+        <div id="portal-push-settings" className="portal-push-settings" hidden={page!=='notifications'}/>
         <main className="employee-kiosk-main" aria-label={page === 'schedule' ? 'Eigener Dienstplan' : page === 'time-off' ? 'Freiwünsche' : page === 'my-hours' ? 'Eigene Arbeitsstunden' : page === 'mailbox' ? 'Persönliches Postfach' : page === 'notifications' ? 'Persönliche Benachrichtigungen' : page === 'daily-reports' ? 'Eigene Tagesberichte' : 'Mitarbeiter-Zeiterfassung'}>{children}</main>
       </div>
     )
@@ -329,7 +331,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
           <NotificationsBell accountId={session.userId || session.id} onClick={() => navigate('notifications')} />
           <div className="account-chip"><span>{session.fullName?.slice(0, 1)?.toUpperCase() || 'H'}</span><div><strong>{session.fullName}</strong><small>{ROLE_LABELS[session.role]}</small></div></div>
         </header>
-        <div className="page-content">{children}</div>
+        <div className="page-content"><div id="portal-push-settings" className="portal-push-settings" hidden={page!=='notifications'}/>{children}</div>
       </main>
     </div>
   )

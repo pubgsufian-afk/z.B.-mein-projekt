@@ -321,3 +321,17 @@ test('employee navigation is compact and does not expose admin destinations',asy
  await nav.getByRole('button',{name:'Stunden',exact:true}).click()
  await expect(page.getByRole('heading',{name:'Meine Arbeitsstunden'})).toBeVisible()
 })
+
+test('device permission card never overlays work controls',async({page})=>{
+ await page.addInitScript(()=>{if('Notification' in window)Object.defineProperty(Notification,'permission',{configurable:true,get:()=>'denied'})})
+ await login(page,'admin')
+ await openAdminTimesheets(page)
+ await expect(page.locator('#portal-push-settings')).toBeHidden()
+ await expect(page.getByRole('button',{name:'Eigenen Stundenzettel unterschreiben',exact:true})).toBeEnabled()
+ await page.getByRole('button',{name:/^Benachrichtigungen/}).click()
+ const card=page.locator('#portal-push-settings .habun-push-card')
+ if(await card.count()){await expect(card).toBeVisible();expect(await card.evaluate(el=>getComputedStyle(el).position)).toBe('static')}
+ await page.getByRole('button',{name:'Öffnen',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Nachrichten und Anhänge'})).toBeVisible()
+ await expect(page.locator('#portal-push-settings')).toBeHidden()
+})

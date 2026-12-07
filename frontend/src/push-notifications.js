@@ -130,7 +130,9 @@ function mountPermissionCard({ onEnable, repair = false }) {
   }
 
   card.querySelector('[data-close]')?.addEventListener('click', () => card.remove())
-  document.body.appendChild(card)
+  // Keep the permission/repair notice in the bell view, never over other controls.
+  const host=document.getElementById('portal-push-settings')
+  ;(host||document.body).appendChild(card)
 }
 
 function clearPushUi() {
