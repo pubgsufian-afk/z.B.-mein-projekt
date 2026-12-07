@@ -104,7 +104,7 @@ async function embedLogo(pdf: any, request: Request, logoUrl: string) {
     return response.headers.get('content-type')?.includes('jpeg') ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes)
   } catch { return null }
 }
-export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from: string, to: string) {
+export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from: string, to: string, signatureSpace = false) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
   const settings = await readCompanySettings()
   const pdf = await PDFDocument.create()
@@ -189,12 +189,13 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
     }
 
     const total = employeeRows.reduce((sum, row) => sum + Math.max(0, Number(row.netMinutes) || 0), 0)
-    if (y < 128) drawHeader()
+    if (y < (signatureSpace ? 240 : 128)) drawHeader()
     y -= 12
     page.drawRectangle({ x: margin, y: y - 24, width: 425, height: 24, color: totalOrange, borderColor: line, borderWidth: 0.8 })
     page.drawText('Gesamtdauer', { x: margin + 7, y: y - 16, size: 9, font: bold, color: dark })
     page.drawRectangle({ x: 357, y: y - 24, width: 80, height: 24, borderColor: line, borderWidth: 0.8 })
     page.drawText(`${durationText(total)} Std.`, { x: 365, y: y - 16, size: 9, font: bold, color: dark })
+    if (signatureSpace) continue // Leave the bottom of the final page for the two signature fields.
     y -= 45
     page.drawRectangle({ x: margin, y: y - 66, width: tableWidth, height: 66, borderColor: line, borderWidth: 0.8 })
     page.drawText('Platz für weitere Anmerkungen...', { x: margin + 7, y: y - 13, size: 8, font: regular, color: dark })

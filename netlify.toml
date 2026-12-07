@@ -7,6 +7,9 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+[functions."timesheet-signatures"]
+  included_files = ["node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf"]
+
 [functions."personnel-documents"]
   included_files = ["node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf", "node_modules/dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf"]
 

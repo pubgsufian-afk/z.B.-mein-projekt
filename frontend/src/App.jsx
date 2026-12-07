@@ -1,3 +1,4 @@
+import { AdminTimesheetSignatures } from './TimesheetSignatures.jsx'
 import { getScheduleDisplayScale, saveScheduleDisplayScale } from './schedule-display-preferences.mjs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { plannedNetMinutes } from './timesheet-utils.js'
@@ -56,6 +57,7 @@ const NAVIGATION = [
   { key: 'mailbox', label: 'Postfach', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'notifications', label: 'Benachrichtigungen', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'personnel', label: 'Personalunterlagen', roles: ['owner', 'admin'] },
+  { key: 'signed-timesheets', label: 'Unterschriebene Stundenzettel', roles: ['owner', 'admin'] },
   { key: 'daily-reports', label: 'Tagesberichte', roles: ['manager', 'employee'] },
   { key: 'times', label: 'Zeiten', roles: ['owner', 'admin', 'manager'] },
   { key: 'worksites', label: 'Einsatzorte', roles: ['owner', 'admin'] },
@@ -1091,6 +1093,7 @@ function UnifiedPortal({ session, onLogout }) {
           : page === 'time-off' ? <TimeOffPage session={session} />
           : page === 'my-hours' ? <EmployeeTimesheetPage />
             : page === 'mailbox' ? <EmployeeMailboxPage session={session} />
+            : page === 'signed-timesheets' ? <AdminTimesheetSignatures />
             : page === 'personnel' ? <PersonnelDocuments session={session} />
             : page === 'notifications' ? <NotificationsPage onNavigate={setPage} />
             : page === 'daily-reports' ? <EmployeeDailyReports />

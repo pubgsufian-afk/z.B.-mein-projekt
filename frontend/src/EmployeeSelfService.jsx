@@ -1,3 +1,4 @@
+import { OwnTimesheetSignatures } from './TimesheetSignatures.jsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './employee-self-service.css'
 import PersonnelDocuments from './PersonnelDocuments.jsx'
@@ -270,6 +271,7 @@ export function EmployeeTimesheetPage() {
         <div className="self-service-entry-right"><strong>{formatMinutes(entry.netMinutes)}</strong><span className={entry.manualOverride || entry.source === 'manual' ? 'self-service-tag recorded' : 'self-service-tag'}>{entry.manualOverride || entry.source === 'manual' ? 'Korrigiert / manuell' : 'Dienstplanübernahme'}</span></div>
       </article>)}</div> : <p>Für diesen Monat sind noch keine Verwaltungs-Stundenzettel hinterlegt.</p>}
     </section>
+    <OwnTimesheetSignatures key={month} month={month}/>
     <section className="panel">
       <h2>Stempeluhr und Dienstplan im {month?.split('-').reverse().join('.') || 'Monat'}</h2>
       {busy === 'loading' ? <p>Arbeitsstunden werden geladen …</p>
