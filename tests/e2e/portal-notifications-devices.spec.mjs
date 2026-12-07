@@ -7,7 +7,7 @@ function tokenResponse(user){
 }
 const fulfill=(route,body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)})
 async function login(page,role){
- const user=account(role),employee=account('employee'),received=[],documents=[],notices=[{id:'notice-test',title:'HABUN – Neue Nachricht',body:'Eine neue persönliche Nachricht ist verfügbar.',url:'/?view=mailbox',createdAt:'2026-11-27T09:00:00Z',readAt:null}]
+ const user=account(role),employee=account('employee'),received=[],documents=[],signatures=[],notices=[{id:'notice-test',title:'HABUN – Neue Nachricht',body:'Eine neue persönliche Nachricht ist verfügbar.',url:'/?view=mailbox',createdAt:'2026-11-27T09:00:00Z',readAt:null}]
  let authenticated=false
  await page.route('**/.netlify/identity**',async route=>{
   const r=route.request(),u=new URL(r.url())
@@ -23,8 +23,16 @@ async function login(page,role){
   if(p==='/api/employee-documents')return fulfill(route,{documents:[],unreadCount:0})
   if(p==='/api/portal-notifications'){
    if(m==='POST'){const body=request.postDataJSON();for(const n of notices)if(body.action==='read-all'||n.id===body.id)n.readAt=new Date().toISOString();return fulfill(route,{ok:true})}
-   return fulfill(route,{notifications:notices,unreadCount:notices.filter(n=>!n.readAt).length})
+   const scope=u.searchParams.get('scope')||'all';return fulfill(route,{notifications:notices.filter(n=>scope==='all'||(scope==='unread'?!n.readAt:Boolean(n.readAt))),unreadCount:notices.filter(n=>!n.readAt).length,hasMore:false})
   }
+  if(p==='/api/timesheet-signatures'){
+   const month=u.searchParams.get('month'),action=u.searchParams.get('action')
+   if(m==='POST'){const body=request.postDataJSON();signatures.push(body);return fulfill(route,{id:'signature-test'},201)}
+   if(action==='list')return fulfill(route,{documents:[],missing:[]})
+   if(action==='mine')return fulfill(route,{revision:'a'.repeat(64),canSign:true,rows:[{date:month+'-01',start:'07:00',end:'17:00',pauseMinutes:30,netMinutes:570}],documents:signatures.length?[{id:'signature-test',employeeName:user.user_metadata.full_name,month,revision:'a'.repeat(64),totalMinutes:570,employeeSignedAt:new Date().toISOString(),current:true}]:[]})
+  }
+  if(p==='/api/employee-timesheet')return fulfill(route,{entries:[],monthlyEntries:[],summary:{timesheetMinutes:570,timesheetEntries:1}})
+  if(p==='/api/timesheets')return fulfill(route,{entries:[],months:[],suppressedEntries:[]})
   if(p==='/api/portal-messages'){
    if(m==='POST'){
     const body=request.postDataJSON();received.push(body)
@@ -50,7 +58,7 @@ async function login(page,role){
  await page.getByLabel('Passwort').fill('test-login-password')
  await page.getByRole('button',{name:'Sicher anmelden'}).click()
  await expect(page.getByRole('button',{name:/^Benachrichtigungen \(1 ungelesen\)$/})).toBeVisible()
- return {received,documents}
+ return {received,documents,signatures}
 }
 async function checkFits(page,locator){
  await expect(locator).toBeVisible()
@@ -174,4 +182,47 @@ test('administrator targets a specific employee and sees the personnel form',asy
  await expect(form.getByText('Sehr geehrte Frau Test,',{exact:true})).toBeVisible()
  await expect(form.getByText(/hiermit bestätigen wir den Eingang Ihrer Kündigung/)).toBeVisible()
  expect(documents).toHaveLength(1)
+})
+
+test('central bell preserves read notices in archive',async({page})=>{
+ await login(page,'employee')
+ await page.getByRole('button',{name:/^Benachrichtigungen \(1 ungelesen\)$/}).click()
+ await page.getByRole('button',{name:'Gelesen',exact:true}).click()
+ await page.getByRole('button',{name:'Ungelesen',exact:true}).click()
+ await expect(page.getByText('Keine ungelesenen Mitteilungen.')).toBeVisible()
+ await page.getByRole('button',{name:'Archiv (gelesen)',exact:true}).click()
+ await expect(page.getByText('Eine neue persönliche Nachricht ist verfügbar.')).toBeVisible()
+ await expect(page.getByText(/· Gelesen/)).toBeVisible()
+})
+async function signOwn(page,signatures){
+ const section=page.locator('#own-timesheet-signature')
+ await expect(section.getByRole('heading',{name:'Eigenen Stundenzettel unterschreiben'})).toBeVisible()
+ await section.getByRole('checkbox').check()
+ const canvas=section.locator('canvas')
+ await canvas.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}))
+ await expect.poll(()=>canvas.evaluate(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.left+r.width*.35,r.top+r.height*.5)===el})).toBe(true)
+ const box=await canvas.boundingBox()
+ await checkFits(page,canvas)
+ await page.mouse.move(box.x+box.width*.35,box.y+box.height*.5);await page.mouse.down();await page.mouse.move(box.x+box.width*.7,box.y+box.height*.65,{steps:5});await page.mouse.up()
+ const send=section.getByRole('button',{name:'Unterschreiben und an Admin senden'})
+ await expect(send).toBeEnabled();await send.click()
+ await expect(section.getByText('Unterschrieben und an die Administration gesendet.')).toBeVisible()
+ expect(signatures).toHaveLength(1)
+ expect(signatures[0].action).toBe('employee')
+ expect(signatures[0].employeeUserId).toBeUndefined()
+}
+test('admin signs own timesheet directly in existing Stundenzettel page',async({page})=>{
+ const {signatures}=await login(page,'admin')
+ if(await page.getByRole('button',{name:'Menü öffnen'}).isVisible())await page.getByRole('button',{name:'Menü öffnen'}).click()
+ await page.locator('.sidebar').getByRole('button',{name:'Stundenzettel',exact:true}).click()
+ await page.getByRole('button',{name:'Eigenen Stundenzettel unterschreiben',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Unterschriebene Stundenzettel'})).toBeVisible()
+ await expect(page.locator('.sidebar').getByRole('button',{name:'Unterschriebene Stundenzettel',exact:true})).toHaveCount(0)
+ await signOwn(page,signatures)
+})
+test('employee signs in existing personal hours view',async({page})=>{
+ const {signatures}=await login(page,'employee')
+ await page.getByRole('button',{name:'Stunden',exact:true}).click()
+ await page.getByRole('button',{name:'Stundenzettel unterschreiben',exact:true}).click()
+ await signOwn(page,signatures)
 })
