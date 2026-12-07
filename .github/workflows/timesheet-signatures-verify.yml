@@ -14,6 +14,9 @@ on:
       - 'netlify/functions/portal-notifications.mts'
       - 'frontend/src/App.jsx'
       - 'scripts/timesheet-signature*'
+      - 'scripts/admin-document-archive-runtime-test.mjs'
+      - 'netlify/functions/admin-document-archive.mts'
+      - 'frontend/src/AdminDocumentArchive.jsx'
       - '.github/workflows/timesheet-signatures-verify.yml'
 permissions:
   contents: read
@@ -49,7 +52,7 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          for migration in 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261127153000_portal_messages_notifications 20261207120500_timesheet_signatures 20261207133000_timesheet_own_signature_only; do
+          for migration in 20260807160500_create-schedule-schema 20261106190000_employee_documents 20261107010000_employee_documents_max_50mb 20261127140000_personnel_documents 20261128110000_personnel_lifecycle 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261127153000_portal_messages_notifications 20261207120500_timesheet_signatures 20261207133000_timesheet_own_signature_only; do
             docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U habun_ci -d habun_ci < "netlify/database/migrations/$migration/migration.sql"
           done
       - name: Test actual endpoint, roles, database, PDF, notifications and corrections
@@ -58,6 +61,7 @@ jobs:
         run: |
           node scripts/timesheet-signature-policy-test.mjs
           node scripts/timesheet-signature-runtime-test.mjs
+          node scripts/admin-document-archive-runtime-test.mjs
       - name: Verify published frontend retains signature controls
         run: |
           npm run build
@@ -71,8 +75,11 @@ jobs:
           for i in $(seq 1 24); do
             status=$(curl -sS -m 15 -o /tmp/signatures-anon -w '%{http_code}' "$PREVIEW/api/timesheet-signatures?month=2026-11" || true)
             if [ "$status" = 401 ] && grep -q 'Nicht angemeldet' /tmp/signatures-anon; then
-              echo 'PASS: anonymous endpoint denied'
-              exit 0
+              archive_status=$(curl -sS -m 15 -o /tmp/archive-anon -w '%{http_code}' "$PREVIEW/api/admin-document-archive" || true)
+              if [ "$archive_status" = 401 ] && grep -q 'Nicht angemeldet' /tmp/archive-anon; then
+                echo 'PASS: anonymous signature and archive endpoints denied'
+                exit 0
+              fi
             fi
             sleep 5
           done

@@ -124,7 +124,7 @@ async function uploadLargeEmployeeDocument(file, metadata, onProgress) {
   }
 }
 
-async function downloadLargeEmployeeDocument(id, onProgress) {
+export async function downloadLargeEmployeeDocument(id, onProgress) {
   const key = encodeURIComponent(id)
   const info = await requestJson('/api/employee-documents-large?action=info&id=' + key)
   const count = Number(info.chunkCount)

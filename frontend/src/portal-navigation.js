@@ -22,7 +22,7 @@ export function normalizePortalView(view,role,allowed){
 const groups=[
  {label:'Tagesgeschäft',keys:['overview','attendance','schedule','time-off']},
  {label:'Arbeitszeiten',keys:['timesheet','stamp-log','times','my-hours','corrections','correction-inbox']},
- {label:'Personal & Dokumente',keys:['employees','mailbox','personnel','daily-reports','reports']},
+ {label:'Personal & Dokumente',keys:['employees','mailbox','personnel','document-archive','daily-reports','reports']},
  {label:'Verwaltung',keys:['worksites','settings','private-audit']}
 ]
 export function groupPortalNavigation(items){

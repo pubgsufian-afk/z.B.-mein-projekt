@@ -5,6 +5,7 @@ import { plannedNetMinutes } from './timesheet-utils.js'
 import { EmployeeTimesheetPage, EmployeeMailboxPage } from './EmployeeSelfService.jsx'
 import EmployeeDailyReports from './EmployeeDailyReports.jsx'
 import PersonnelDocuments from './PersonnelDocuments.jsx'
+import AdminDocumentArchive from './AdminDocumentArchive.jsx'
 import LiveAttendanceOverview from './LiveAttendanceOverview.jsx'
 import { NotificationsBell, NotificationsPage } from './PortalNotifications.jsx'
 import { disconnectPushDevice } from './push-notifications.js'
@@ -57,6 +58,7 @@ const NAVIGATION = [
   { key: 'mailbox', label: 'Postfach', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'notifications', label: 'Benachrichtigungen', roles: ['owner', 'admin', 'manager', 'employee'], hidden: true },
   { key: 'personnel', label: 'Personalunterlagen', roles: ['owner', 'admin'] },
+  { key: 'document-archive', label: 'Dokumentenarchiv', roles: ['owner', 'admin'] },
   { key: 'daily-reports', label: 'Tagesberichte', roles: ['manager', 'employee'] },
   { key: 'times', label: 'Zeiten', roles: ['owner', 'admin', 'manager'] },
   { key: 'worksites', label: 'Einsatzorte', roles: ['owner', 'admin'] },
@@ -1109,6 +1111,7 @@ function UnifiedPortal({ session, onLogout }) {
           : page === 'my-hours' ? <EmployeeTimesheetPage />
             : page === 'mailbox' ? <EmployeeMailboxPage session={session} />
             : page === 'personnel' ? <PersonnelDocuments session={session} />
+            : page === 'document-archive' ? <AdminDocumentArchive session={session} />
             : page === 'notifications' ? <NotificationsPage onNavigate={setPage} />
             : page === 'daily-reports' ? <EmployeeDailyReports />
           : page === 'times' ? <TimesPage session={session} />
