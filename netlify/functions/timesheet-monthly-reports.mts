@@ -104,13 +104,19 @@ async function embedLogo(pdf: any, request: Request, logoUrl: string) {
     return response.headers.get('content-type')?.includes('jpeg') ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes)
   } catch { return null }
 }
-export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from: string, to: string) {
+export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from: string, to: string, signatureSpace = false) {
   const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib')
   const settings = await readCompanySettings()
   const pdf = await PDFDocument.create()
   const regular = await pdf.embedFont(StandardFonts.Helvetica)
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   const logo = await embedLogo(pdf, request, settings.logoUrl)
+  let nameFont=bold
+  if(signatureSpace){
+    const [{default:fontkit},{readFile},{resolve}]=await Promise.all([import('@pdf-lib/fontkit'),import('node:fs/promises'),import('node:path')])
+    pdf.registerFontkit(fontkit)
+    nameFont=await pdf.embedFont(await readFile(resolve('node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf')),{subset:true})
+  }
   const groups = groupRows(rows)
   const width = 595, height = 842, margin = 12
   const dark = rgb(0.08, 0.08, 0.08)
@@ -158,7 +164,8 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
       page.drawText('Stundenzettel', { x: 225, y: height - 38, size: 15, font: bold, color: dark })
       const period = monthLabel(from, to)
       page.drawText(safePdfText(period, 70), { x: Math.max(margin + 10, (width - regular.widthOfTextAtSize(safePdfText(period), 10)) / 2), y: height - 56, size: 10, font: bold, color: dark })
-      page.drawText(`Arbeitnehmer: ${safePdfText(employeeName, 70)}`, { x: margin + 8, y: height - 72, size: 9.5, font: bold, color: dark })
+      const nameLabel='Arbeitnehmer: '+(signatureSpace?text(employeeName,160):safePdfText(employeeName,70))
+      page.drawText(nameLabel,{x:margin+8,y:height-72,size:Math.min(9.5,500/Math.max(1,nameFont.widthOfTextAtSize(nameLabel,1))),font:nameFont,color:dark})
       if (pageNo > 1) page.drawText(`Seite ${pageNo}`, { x: width - 62, y: height - 72, size: 7, font: regular, color: dark })
       y = height - 112
       page.drawRectangle({ x: margin, y: y - 36, width: tableWidth, height: 38, color: headerGreen, borderColor: line, borderWidth: 0.7 })
@@ -189,12 +196,13 @@ export async function buildPdf(request: Request, rows: DailyTimesheetRow[], from
     }
 
     const total = employeeRows.reduce((sum, row) => sum + Math.max(0, Number(row.netMinutes) || 0), 0)
-    if (y < 128) drawHeader()
+    if (y < (signatureSpace ? 240 : 128)) drawHeader()
     y -= 12
     page.drawRectangle({ x: margin, y: y - 24, width: 425, height: 24, color: totalOrange, borderColor: line, borderWidth: 0.8 })
     page.drawText('Gesamtdauer', { x: margin + 7, y: y - 16, size: 9, font: bold, color: dark })
     page.drawRectangle({ x: 357, y: y - 24, width: 80, height: 24, borderColor: line, borderWidth: 0.8 })
     page.drawText(`${durationText(total)} Std.`, { x: 365, y: y - 16, size: 9, font: bold, color: dark })
+    if (signatureSpace) continue // Leave the bottom of the final page for the two signature fields.
     y -= 45
     page.drawRectangle({ x: margin, y: y - 66, width: tableWidth, height: 66, borderColor: line, borderWidth: 0.8 })
     page.drawText('Platz für weitere Anmerkungen...', { x: margin + 7, y: y - 13, size: 8, font: regular, color: dark })

@@ -1,0 +1,75 @@
+name: Timesheet signature security and PostgreSQL PDF verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'netlify/functions/timesheet-signatures.mts'
+      - 'netlify/functions/timesheet-monthly-reports.mts'
+      - 'netlify/functions/_shared/**'
+      - 'netlify/database/migrations/**'
+      - 'frontend/src/TimesheetSignatures.jsx'
+      - 'frontend/src/EmployeeSelfService.jsx'
+      - 'frontend/src/App.jsx'
+      - 'scripts/timesheet-signature*'
+      - '.github/workflows/timesheet-signatures-verify.yml'
+permissions:
+  contents: read
+jobs:
+  signatures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: habun_ci
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: habun_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U habun_ci -d habun_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund && npm install --no-save --package-lock=false pg@8
+      - name: Apply actual migrations to isolated PostgreSQL
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for migration in 20260811233000_create-timesheet-monthly-snapshots 20260812020000_add-timesheet-entry-suppression 20261207120500_timesheet_signatures; do
+            docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U habun_ci -d habun_ci < "netlify/database/migrations/$migration/migration.sql"
+          done
+      - name: Test actual endpoint, roles, database, PDF, notifications and corrections
+        env:
+          TIMESHEET_TEST_DATABASE: postgresql://habun_ci:disposable-ci-only@127.0.0.1:5432/habun_ci
+        run: |
+          node scripts/timesheet-signature-policy-test.mjs
+          node scripts/timesheet-signature-runtime-test.mjs
+      - name: Verify published frontend retains signature controls
+        run: |
+          npm run build
+          grep -q 'Unterschreiben und an Admin senden' dist/assets/habun-portal.js
+          grep -q 'Unterschriebene Stundenzettel' dist/assets/habun-portal.js
+      - name: Anonymous preview cannot list or download private records
+        env:
+          PREVIEW: https://deploy-preview-${{ github.event.pull_request.number }}--habun-mitarbeiterportal.netlify.app
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 24); do
+            status=$(curl -sS -m 15 -o /tmp/signatures-anon -w '%{http_code}' "$PREVIEW/api/timesheet-signatures?month=2026-11" || true)
+            if [ "$status" = 401 ] && grep -q 'Nicht angemeldet' /tmp/signatures-anon; then
+              echo 'PASS: anonymous endpoint denied'
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Preview endpoint not confirmed: HTTP $status"
+          exit 1

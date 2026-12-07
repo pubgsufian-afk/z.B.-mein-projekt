@@ -130,6 +130,7 @@
     "/api/time-off": "Vertrauliche persönliche Freiwunschgründe: direkter, rollen- und identitätsgeprüfter Employee-/Manager-Endpunkt, ohne globalen Admin-Relay- oder Assistant-Zugriff. Administratoren entscheiden ausschließlich mit gültiger Sitzung.",
     "/api/personnel-documents": "Besonders vertrauliche Abmahnungen, Kündigungen und Unterschriften: ausschließlich rollen- und identitätsgeprüfter Direktzugriff mit persönlicher Admin-Freigabe bzw. Empfängerbestätigung. Kein Admin-Relay- oder Assistant-Zugriff.",
     "/api/portal-messages": "Vertraulicher persönlicher Nachrichtenaustausch mit Dateianhängen; nur angemeldete Absender und berechtigte Empfänger, kein allgemeiner Admin-Relay-Zugriff.",
-    "/api/portal-notifications": "Persönliche Benachrichtigungsübersicht; strikt an aktuelle Benutzer-ID gebunden, kein globaler Admin-Relay-Zugriff."
+    "/api/portal-notifications": "Persönliche Benachrichtigungsübersicht; strikt an aktuelle Benutzer-ID gebunden, kein globaler Admin-Relay-Zugriff.",
+    "/api/timesheet-signatures": "Vertrauliche Arbeitszeitbestätigungen mit persönlicher handschriftlicher Unterschrift: ausschließlich rollen- und identitätsgeprüfter Direktzugriff, kein Admin-Relay- oder Assistant-Zugriff."
   }
 }
