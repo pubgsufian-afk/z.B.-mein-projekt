@@ -1,4 +1,4 @@
-import { getStore } from '@netlify/blobs'
+import { getDeployStore, getStore } from '@netlify/blobs'
 import { randomUUID } from 'node:crypto'
 
 export type AuditActor = { userId: string; email?: string; role: string }
@@ -23,8 +23,19 @@ const STORE_PREFIX = 'events/'
 const SECRET_KEY = /pass(word|wort)?|token|secret|cookie|session|authorization|credentials|private.?key|pdf.?logo.?data|data.?url|base64|content|attachment|file.?data|bericht.?text|message.?body/i
 const MAX_STRING = 220
 
+// Production keeps using exactly the existing site-wide audit store (same name,
+// same keys). Every other context (Deploy Previews, branch deploys, agent
+// previews, local dev) gets a deployment-scoped store, so preview toggles,
+// audit events and the owner identity lock can never read or write production
+// audit data. There is deliberately no fallback to the production store.
+export function isProductionAuditContext() {
+  return typeof Netlify !== 'undefined' && Netlify.context?.deploy?.context === 'production'
+}
+
 function store() {
-  return getStore({ name: AUDIT_STORE_NAME, consistency: 'strong' })
+  return isProductionAuditContext()
+    ? getStore({ name: AUDIT_STORE_NAME, consistency: 'strong' })
+    : getDeployStore({ name: AUDIT_STORE_NAME, consistency: 'strong' })
 }
 
 function limited(value: unknown, depth = 0): unknown {

@@ -6,6 +6,8 @@ import { verifyRequestOrigin } from '@netlify/identity'
 import { notifyPortalAdmins, notifyPortalUsers } from './_shared/portal-notification-service.mts'
 import { currentPortalActor } from './_shared/portal-role.mts'
 import { tryRecordPortalAdminChange } from './_shared/portal-private-audit-service.mts'
+import { readPortalFeatures } from './_shared/portal-feature-settings.mts'
+import { timeOffOperationBlocked } from './_shared/portal-feature-policy.mjs'
 
 const MANAGERS = new Set(['owner', 'admin', 'manager'])
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -18,6 +20,11 @@ function json(data: unknown, status = 200) {
     status,
     headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff' },
   })
+}
+
+// Returned while the "Wunschfreie Tage" feature is switched off. Stored data stays untouched.
+function featureDisabled() {
+  return json({ message: 'Die Funktion „Wunschfreie Tage“ ist derzeit deaktiviert.', code: 'FEATURE_DISABLED' }, 403)
 }
 
 function validDate(value: unknown) {
@@ -249,6 +256,7 @@ export default async function timeOff(request: Request, _context: Context) {
   if (actor.role === 'pending') return json({ message: 'Das Konto ist noch nicht freigeschaltet.' }, 403)
   const url = new URL(request.url)
   if (request.method === 'GET') {
+    if (timeOffOperationBlocked(await readPortalFeatures(), { method: 'GET', resource: url.searchParams.get('resource') || 'all' })) return featureDisabled()
     try { return await list(actor, url) }
     catch (error) { console.error('Habun time off read', error); return json({ message: 'Freiwünsche konnten nicht geladen werden.' }, 503) }
   }
@@ -256,6 +264,7 @@ export default async function timeOff(request: Request, _context: Context) {
   try { verifyRequestOrigin(request) } catch { return json({ message: 'Ungültige Anfragequelle.' }, 403) }
   const body = await request.json().catch(() => null) as RequestBody | null
   if (!body) return json({ message: 'Ungültige Eingabe.' }, 400)
+  if (timeOffOperationBlocked(await readPortalFeatures(), { method: 'POST', action: String(body.action || '') })) return featureDisabled()
   try {
     switch (body.action) {
       case 'request': return await submitRequest(actor, body)

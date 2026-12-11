@@ -134,6 +134,8 @@ async function mockPortalApis(page, role = 'admin') {
 
   const dayOff = []
   const freeRequests = []
+  // These flows cover the re-enabled "Wunschfreie Tage" feature; the disabled state is covered in time-off-feature-toggle.spec.mjs.
+  await page.route('**/api/portal-features', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ features: { timeOffRequests: true }, canManage: ['owner', 'admin'].includes(role) }) }))
   await page.route('**/api/time-off**', async (route) => {
     const request = route.request()
     const url = new URL(request.url())

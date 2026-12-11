@@ -1,0 +1,9 @@
+.portal-feature-settings { margin-top: 18px; }
+.portal-feature-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 18px; }
+.portal-feature-row > div { display: grid; gap: 4px; }
+.portal-feature-row small { color: inherit; opacity: .78; line-height: 1.4; }
+.portal-feature-state { padding: 4px 10px; border-radius: 999px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.portal-feature-state.on { background: #e7f6ec; color: #17663a; }
+.portal-feature-state.off { background: #f2f4f7; color: #475467; }
+.portal-feature-settings .notice { margin: 0 18px; }
+@media (max-width: 640px) { .portal-feature-row { grid-template-columns: 1fr; } }
