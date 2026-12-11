@@ -11,6 +11,7 @@ import { NotificationsBell, NotificationsPage } from './PortalNotifications.jsx'
 import { disconnectPushDevice } from './push-notifications.js'
 import PrivateOwnerAudit from './PrivateOwnerAudit.jsx'
 import TimeOffPage from './TimeOffPage.jsx'
+import PortalFeatureSettings from './PortalFeatureSettings.jsx'
 import { schedulableEmployees } from './time-off-policy.mjs'
 import { employeePublishedDaysOff, unassignedEmployeesByDate } from './schedule-free-policy.mjs'
 import { dailyFreeEmployees, groupedScheduleShifts } from './schedule-week-presentation.mjs'
@@ -285,11 +286,12 @@ function PendingScreen({ session, onLogout }) {
   return <main className="pending-page"><section className="pending-card"><Brand /><div className="pending-mark">✓</div><h1>Registrierung eingegangen</h1><p>Hallo {session.fullName || 'Mitarbeiter'}, dein Konto wartet auf die Freigabe durch Habun Security.</p><div className="pending-details"><div><span>Status</span><strong>Prüfung durch Admin</strong></div><div><span>Einsatzort</span><strong>{session.location || '–'}</strong></div></div><button className="secondary-button" onClick={onLogout}>Abmelden</button></section></main>
 }
 
-function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = false, children }) {
+function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = false, timeOffEnabled = false, children }) {
   const [drawer, setDrawer] = useState(false)
   useEffect(()=>{const card=document.querySelector('[data-habun-push-card]');const host=document.getElementById('portal-push-settings');if(card&&host&&card.parentElement!==host)host.appendChild(card)},[session.userId,session.id,page])
   const secureLogout = async () => { await disconnectPushDevice().catch(() => {}); await onLogout() }
   const items = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role))
+    .filter((item) => item.key !== 'time-off' || timeOffEnabled)
   const title = items.find((item) => item.key === page)?.label || 'Übersicht'
   const navigate = (key) => { setPage(key); setDrawer(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
@@ -304,7 +306,7 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
         <nav className="employee-kiosk-nav" aria-label="Mitarbeiterbereiche">
           <button type="button" className={page === 'attendance' ? 'active' : ''} onClick={() => navigate('attendance')}>Stempeluhr</button>
           <button type="button" className={page === 'schedule' ? 'active' : ''} onClick={() => navigate('schedule')}>Dienstplan</button>
-          <button type="button" className={page === 'time-off' ? 'active' : ''} onClick={() => navigate('time-off')}>Freiwünsche</button>
+          {timeOffEnabled && <button type="button" className={page === 'time-off' ? 'active' : ''} onClick={() => navigate('time-off')}>Freiwünsche</button>}
           <button type="button" className={page === 'my-hours' ? 'active' : ''} onClick={() => navigate('my-hours')}>Stunden</button>
           <button type="button" className={page === 'mailbox' ? 'active' : ''} onClick={() => navigate('mailbox')}>Postfach</button>
           <button type="button" className={page === 'daily-reports' ? 'active' : ''} onClick={() => navigate('daily-reports')}>Berichte</button>
@@ -1081,7 +1083,18 @@ function UnifiedPortal({ session, onLogout }) {
       .catch(() => { if (active) setPrivateAuditAccess(false) })
     return () => { active = false }
   }, [session.role, session.userId, session.id])
-  const allowed = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role)).map((item) => item.key)
+  // Central feature switch "Wunschfreie Tage": disabled until the server confirms otherwise.
+  const [features, setFeatures] = useState(null)
+  const timeOffEnabled = features?.timeOffRequests === true
+  useEffect(() => {
+    let active = true
+    apiJson('/api/portal-features')
+      .then((data) => { if (active) setFeatures(data.features || { timeOffRequests: false }) })
+      .catch(() => { if (active) setFeatures({ timeOffRequests: false }) })
+    return () => { active = false }
+  }, [session.userId, session.id])
+  const allowed = NAVIGATION.filter((item) => item.key === 'private-audit' ? privateAuditAccess : item.roles.includes(session.role))
+    .filter((item) => item.key !== 'time-off' || timeOffEnabled).map((item) => item.key)
   const initialPage = session.role === 'employee' ? 'attendance' : 'overview'
   // An authenticated deep link lets users open a tab directly after login.
   // Only registered navigation keys for the current role are accepted.
@@ -1103,6 +1116,9 @@ function UnifiedPortal({ session, onLogout }) {
   }
   useEffect(()=>{const back=()=>{const raw=new URLSearchParams(window.location.search).get('view');setPageState(normalizePortalView(raw,session.role,allowed)||initialPage);setRouteKey(k=>k+1);window.scrollTo({top:0,behavior:'instant'})};window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back)},[session.role,allowed.join(','),initialPage])
   useEffect(() => { if (!allowed.includes(page)) setPageState(initialPage) }, [allowed, initialPage, page])
+  // Keep a ?view=time-off deep link working once the switch is confirmed as enabled.
+  const [initialView] = useState(() => new URLSearchParams(window.location.search).get('view'))
+  useEffect(() => { if (timeOffEnabled && initialView === 'time-off' && new URLSearchParams(window.location.search).get('view') === 'time-off') setPageState('time-off') }, [timeOffEnabled, initialView])
   const content = page === 'overview' ? <OverviewPage session={session} navigate={setPage} />
     : page === 'attendance' ? <AttendancePage session={session} />
       : page === 'employees' ? <EmployeesPage session={session} />
@@ -1122,7 +1138,7 @@ function UnifiedPortal({ session, onLogout }) {
                   : page === 'settings' ? <SettingsPage />
                   : page === 'private-audit' && privateAuditAccess ? <PrivateOwnerAudit accountId={session.userId || session.id} />
                     : <OverviewPage session={session} navigate={setPage} />
-  return <PortalShell session={session} page={page} setPage={setPage} onLogout={onLogout} privateAuditAccess={privateAuditAccess}><div key={routeKey} className="portal-route-content">{content}</div></PortalShell>
+  return <PortalShell session={session} page={page} setPage={setPage} onLogout={onLogout} privateAuditAccess={privateAuditAccess} timeOffEnabled={timeOffEnabled}><div key={routeKey} className="portal-route-content">{content}{page === 'settings' && ADMINISTRATION.has(session.role) && <PortalFeatureSettings features={features} onSaved={(next) => setFeatures(next || { timeOffRequests: false })} />}</div></PortalShell>
 }
 
 export default function App() {

@@ -19,6 +19,7 @@ async function login(page,role){
  await page.route('**/api/**',async route=>{
   const request=route.request(),u=new URL(request.url()),p=u.pathname,m=request.method()
   if(p==='/api/session')return fulfill(route,{userId:user.id,id:user.id,email:user.email,fullName:user.user_metadata.full_name,role,employeeCount:1})
+  if(p==='/api/portal-features')return fulfill(route,{features:{timeOffRequests:false},canManage:role==='admin'})
   if(p==='/api/registrations')return fulfill(route,{employees:[{userId:employee.id,fullName:employee.user_metadata.full_name,status:'active',role:'employee'}],requests:[],archived:[]})
   if(p==='/api/employee-documents')return fulfill(route,{documents:[],unreadCount:0})
   if(p==='/api/portal-notifications'){
@@ -319,7 +320,8 @@ test('grouped administration menu keeps related pages accessible without duplica
 test('employee navigation is compact and does not expose admin destinations',async({page})=>{
  await login(page,'employee')
  const nav=page.getByRole('navigation',{name:'Mitarbeiterbereiche'})
- await expect(nav.getByRole('button')).toHaveCount(6)
+ await expect(nav.getByRole('button')).toHaveText(['Stempeluhr','Dienstplan','Stunden','Postfach','Berichte'])
+ await expect(nav.getByRole('button',{name:'Freiwünsche',exact:true})).toHaveCount(0)
  for(const button of await nav.getByRole('button').all())await checkFits(page,button)
  await expect(nav.getByRole('button',{name:'Mitarbeiter',exact:true})).toHaveCount(0)
  await expect(nav.getByRole('button',{name:'Einstellungen',exact:true})).toHaveCount(0)
