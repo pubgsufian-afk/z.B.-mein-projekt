@@ -50,13 +50,13 @@ async function setup(page, key, { enabled = false } = {}) {
   return { state, user }
 }
 
-async function login(page, key, path = '/') {
+async function login(page, key, path = '/', expectedHeading = key === 'employee' ? 'Stempeluhr' : 'Übersicht') {
   const { user } = await setup.current
   // Start with an existing Identity session cookie; the Identity API itself is mocked above.
   const base = new URL(test.info().project.use.baseURL)
   await page.context().addCookies([{ name: 'nf_jwt', value: token(user).access_token, domain: base.hostname, path: '/' }])
   await page.goto(path)
-  await expect(page.getByRole('heading', { name: key === 'employee' ? 'Stempeluhr' : 'Übersicht', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: expectedHeading, exact: true })).toBeVisible()
 }
 
 async function openMenu(page) {
@@ -85,7 +85,8 @@ test('employee: direct URL ?view=time-off falls back to the start page while dis
 
 test('employee: feature enabled shows menu and existing requests again', async ({ page }) => {
   setup.current = setup(page, 'employee', { enabled: true })
-  await login(page, 'employee', '/?view=time-off')
+  await login(page, 'employee', '/?view=time-off', 'Freiwünsche & Dienstfrei')
+  await expect(page.getByRole('navigation', { name: 'Mitarbeiterbereiche' }).getByRole('button')).toHaveText(['Stempeluhr', 'Dienstplan', 'Freiwünsche', 'Stunden', 'Postfach', 'Berichte'])
   await expect(page.getByRole('heading', { name: 'Freiwünsche & Dienstfrei' })).toBeVisible()
   await expect(page.getByText('Bestehender Altantrag')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Freiwünsche', exact: true })).toBeVisible()
