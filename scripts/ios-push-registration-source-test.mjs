@@ -32,7 +32,7 @@ assert.match(client, /Notification\.permission === 'granted'[\s\S]*ensureSubscri
 assert.match(client, /Erneut verbinden/, 'failed silent sync must expose a visible repair action')
 
 assert.match(api, /const existingToken = String\(body\.deviceToken \|\| ''\)\.trim\(\)/, 'subscribe API must accept the previous device token')
-assert.match(api, /registerPushDevice\(actor, endpoint, existingToken\)/, 'subscribe API must pass the previous token to device registration')
+assert.match(api, /registerPushDevice\(\{\.\.\.actor, keys, mobile\}, endpoint, existingToken\)/, 'subscribe API must pass the previous token to device registration')
 assert.match(core, /registerPushDevice\(actor: PortalActor, endpoint: string, existingRawToken = ''\)/, 'device registration must support token reuse')
 assert.match(core, /existingRecord\?\.userId === actor\.userId && existingRecord\.endpoint === cleanEndpoint/, 'server must verify token ownership and endpoint before reuse')
 assert.match(core, /return \{ deviceToken: cleanToken, reused: true \}/, 'valid device registration must be refreshed without token churn')

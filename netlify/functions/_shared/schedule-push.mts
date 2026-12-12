@@ -3,7 +3,6 @@ import { sendPushToUsers, type PushDeliveryResult } from './push-core.mts'
 const TITLE = 'Habun Mitarbeiterportal'
 const PUBLISHED_BODY = 'Ein neuer Dienstplan wurde veröffentlicht. Bitte im Mitarbeiterportal prüfen.'
 const CHANGED_BODY = 'Dein Dienstplan wurde geändert. Bitte im Mitarbeiterportal prüfen.'
-const STARTING_BODY = 'Dein Dienst beginnt gleich. Bitte rechtzeitig einchecken.'
 
 function uniqueUserIds(values: string[]) {
   return [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))]
@@ -26,8 +25,4 @@ export function notifySchedulePublished(userIds: string[]) {
 
 export function notifyScheduleChanged(userIds: string[]) {
   return safeSend('changed', userIds, CHANGED_BODY)
-}
-
-export function notifyShiftStartingSoon(userId: string) {
-  return safeSend('starting-soon', [userId], STARTING_BODY)
 }

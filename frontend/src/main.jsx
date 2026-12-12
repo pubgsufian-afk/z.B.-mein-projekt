@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import { installAdminTimeEditing } from './admin-time-editing.js'
-import { installPushNotifications } from './push-notifications.js'
+import { installPushNotifications, PUSH_WORKER_URL } from './push-notifications.js'
 import { installDataRefreshTriggers } from './data-refresh.js'
 import './styles.css'
 import './mobile-navigation.css'
@@ -134,7 +134,7 @@ installAdminTimeEditing()
 installDataRefreshTriggers({ intervalMs: 60000 })
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/push-sw.js', { scope: '/' }).catch(() => {})
+  navigator.serviceWorker.register(PUSH_WORKER_URL, { scope: '/' }).catch(() => {})
 }
 
 const root = document.getElementById('root')

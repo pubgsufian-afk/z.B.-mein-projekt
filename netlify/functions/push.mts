@@ -55,12 +55,16 @@ export default async function push(request: Request, _context: Context) {
   const actor = { userId: current.userId, email: current.email, role: current.role }
 
   if (action === 'subscribe') {
-    const subscription = body.subscription as { endpoint?: unknown } | null
+    const subscription = body.subscription as { endpoint?: unknown; keys?: { auth?: string; p256dh?: string } } | null
     const endpoint = String(subscription?.endpoint || '').trim()
     const existingToken = String(body.deviceToken || '').trim()
     if (!endpoint) return json({ message: 'Push-Abonnement fehlt.' }, 400)
     try {
-      return json(await registerPushDevice(actor, endpoint, existingToken), 201)
+      const {auth, p256dh} = subscription?.keys || {}
+      const keys = auth && p256dh && /^[A-Za-z0-9_-]{22}={0,2}$/.test(auth) && /^[A-Za-z0-9_-]{87}=?$/.test(p256dh)
+        ? {auth, p256dh} : undefined
+      const mobile = typeof body.mobile === 'boolean' ? body.mobile : undefined
+      return json(await registerPushDevice({...actor, keys, mobile}, endpoint, existingToken), 201)
     } catch (error) {
       return json({ message: error instanceof Error ? error.message : 'Push konnte nicht aktiviert werden.' }, 400)
     }

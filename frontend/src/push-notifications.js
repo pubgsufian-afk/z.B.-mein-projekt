@@ -1,5 +1,6 @@
 import { onAuthChange } from '@netlify/identity'
 
+export const PUSH_WORKER_URL = '/push-sw.js?v=2'
 const TOKEN_KEY = 'habunPushDeviceTokenV1'
 const ACTIVE_PORTAL_ROLES = new Set(['owner', 'admin', 'manager', 'scheduler', 'employee'])
 let authListenerInstalled = false
@@ -43,7 +44,7 @@ function pushSupported() {
 }
 
 async function registerServiceWorker() {
-  return navigator.serviceWorker.register('/push-sw.js', { scope: '/' })
+  return navigator.serviceWorker.register(PUSH_WORKER_URL, { scope: '/' })
 }
 
 async function syncDeviceToken(registration, token) {
@@ -74,12 +75,31 @@ async function ensureSubscription(registration, requestPermission, userId) {
     })
   }
 
+  const installing = registration.installing || registration.waiting
+  if (installing && installing.state !== 'activated') {
+    await new Promise(resolve => {
+      const finish = () => {
+        clearTimeout(timeout)
+        installing.removeEventListener('statechange', changed)
+        resolve()
+      }
+      const changed = () => {
+        if (['activated', 'redundant'].includes(installing.state)) finish()
+      }
+      const timeout = setTimeout(finish, 3000)
+      installing.addEventListener('statechange', changed)
+      changed()
+    })
+  }
   const localRegistration = readLocalRegistration(userId)
   const result = await jsonFetch('/api/push', {
     method: 'POST',
     body: JSON.stringify({
       action: 'subscribe',
-      subscription: subscription.toJSON(),
+      // A worker predating encrypted payloads still expects an empty wake.
+      subscription: registration.active?.scriptURL.endsWith(PUSH_WORKER_URL)
+        ? subscription.toJSON() : { endpoint: subscription.endpoint },
+      mobile: isIOS() || /Android|Mobile/i.test(navigator.userAgent),
       deviceToken: localRegistration?.token || '',
     }),
   })

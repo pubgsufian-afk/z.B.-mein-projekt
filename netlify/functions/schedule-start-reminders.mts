@@ -49,7 +49,7 @@ export default async function scheduleStartReminders(_request:Request,context:Co
       if(!currentShift.rows.length){await db.pool.query('DELETE FROM schedule_push_reminders WHERE reminder_key=$1 AND status=$2',[key,'claimed']);continue}
       const message=reminderMessage(row.kind,row.minutes,row.clock)
       // No automatic clock-in or clock-out: only a reminder to record actual work.
-      const result=await sendPushToUsers({userIds:[row.employee_user_id],eventKey:key,title:'HABUN – Diensterinnerung',body:message,url:'/?view=attendance'})
+      const result=await sendPushToUsers({userIds:[row.employee_user_id],eventKey:key,signal:{kind:row.kind,minutes:row.minutes,clock:row.clock},title:'HABUN – Diensterinnerung',body:message,url:'/?view=attendance'})
       if(!result.targeted)await db.pool.query('DELETE FROM schedule_push_reminders WHERE reminder_key=$1 AND status=$2',[key,'claimed'])
       else await db.pool.query("UPDATE schedule_push_reminders SET status='processed',processed_at=now() WHERE reminder_key=$1",[key])
     }catch{console.error('Schedule reminder processing failed')}

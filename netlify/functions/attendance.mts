@@ -1,3 +1,4 @@
+import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
 import type { Config, Context } from '@netlify/functions'
 import {
   AttendanceServiceError,
@@ -317,7 +318,7 @@ export default async function attendance(request: Request, _context: Context) {
             autoCheckoutAt = autoCheckoutAtForState(state, timing, actor.userId)
             if (autoCheckoutAt && now.getTime() >= autoCheckoutAt.getTime()) {
               const { runAutoCheckoutForUser } = await import('./attendance-auto-checkout.mts')
-              const result = await runAutoCheckoutForUser(actor.userId, now)
+              const result = await withDeploymentContext(_context, () => runAutoCheckoutForUser(actor.userId, now))
               if (result.checkedOut > 0) state = await service.getState(actor)
               autoCheckoutAt = null
             }

@@ -1,3 +1,6 @@
+import { deploymentContext, withDeploymentContext } from './_shared/portal-notification-storage.mts'
+import { sendPushToUsers } from './_shared/push-core.mts'
+import { getStore } from '@netlify/blobs'
 import type { Config, Context } from '@netlify/functions'
 import { getDatabase } from '@netlify/database'
 import { createAttendanceService } from './_shared/attendance-service.mts'
@@ -83,6 +86,28 @@ async function listOpenSessions(userId: string | null, now: Date, recentOnly: bo
   }))
 }
 
+// Minute timer, hourly reconciliation and the per-user refresh can race.
+// Claim the same committed clock-out only once across all three entry points.
+async function confirmCheckout(userId: string, shiftId: string, deadline: Date) {
+  if (deploymentContext() !== 'production') return
+  const access = await getStore({name:'portal-access', consistency:'strong'})
+    .get('access/' + userId, {type:'json'}) as {status?:string;role?:string} | null
+  if (access?.status !== 'active' || access.role === 'pending') return
+  const db = getDatabase()
+  const key = autoEventId('clock-out', userId, deadline)
+  const claim = await db.pool.query(
+    'INSERT INTO schedule_push_reminders(reminder_key,shift_id,scheduled_start,user_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING reminder_key',
+    [key, shiftId, deadline.toISOString(), userId])
+  if (!claim.rows.length) return
+  const clock = deadline.toLocaleTimeString('de-DE', { timeZone:'Europe/Berlin', hour:'2-digit', minute:'2-digit' })
+  await sendPushToUsers({
+    eventKey: key, userIds: [userId], signal: {kind:'checkout', minutes:0, clock},
+    title: 'HABUN – Stempeluhr', body: 'Du wurdest um ' + clock + ' Uhr automatisch ausgestempelt.',
+    url: '/?view=attendance',
+  })
+  await db.pool.query("UPDATE schedule_push_reminders SET status='processed',processed_at=now() WHERE reminder_key=$1", [key])
+}
+
 async function runAutoCheckout(userId: string | null, now = new Date(), recentOnly = false) {
   const connectionString = databaseConnectionString()
   if (!connectionString) {
@@ -142,6 +167,8 @@ async function runAutoCheckout(userId: string | null, now = new Date(), recentOn
         await finishFlexAutoShift(timing.id, session.userId, deadline)
       }
       checkedOut += 1
+      try { await confirmCheckout(session.userId, timing.id, deadline) }
+      catch { console.error('Auto-checkout confirmation failed') }
     } catch (error) {
       console.error('Attendance auto-checkout session failed', { userId: session.userId, scheduleId: session.scheduleId, error })
     }
@@ -162,7 +189,7 @@ export async function runDueAutoCheckouts(now = new Date()) {
 }
 export default async function attendanceAutoCheckout(_request: Request, context: Context) {
   if (context.deploy?.context !== 'production') return
-  await runAutoCheckout(null, new Date())
+  await withDeploymentContext(context, () => runAutoCheckout(null, new Date()))
 }
 
 export const config: Config = { schedule: '@hourly' }
