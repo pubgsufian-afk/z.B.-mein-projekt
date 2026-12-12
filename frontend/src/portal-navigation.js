@@ -20,7 +20,7 @@ export function normalizePortalView(view,role,allowed){
 /* Presentation only. The existing role-filtered navigation remains the authority.
    The fallback group prevents new authorized destinations from disappearing. */
 const groups=[
- {label:'Tagesgeschäft',keys:['overview','attendance','schedule','time-off']},
+ {label:'Tagesgeschäft',keys:['overview','attendance','schedule']},
  {label:'Arbeitszeiten',keys:['timesheet','stamp-log','times','my-hours','corrections','correction-inbox']},
  {label:'Personal & Dokumente',keys:['employees','mailbox','personnel','document-archive','daily-reports','reports']},
  {label:'Verwaltung',keys:['worksites','settings','private-audit']}

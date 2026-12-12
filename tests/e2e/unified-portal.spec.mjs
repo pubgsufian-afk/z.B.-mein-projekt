@@ -394,31 +394,15 @@ test('admin can mark Dienstfrei and hide the employee for that date', async ({ p
   await expect(page.getByLabel('Mitarbeiter').locator('option[value="employee-bernd"]')).toHaveCount(1)
 })
 
-test('employee can send a Freiwunsch, see its pending status, and cannot approve', async ({ page }) => {
-  await login(page, 'employee')
-  await page.getByRole('button', { name: 'Freiwünsche', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Freiwünsche & Dienstfrei' })).toBeVisible()
-  const requestedDate = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10)
-  await page.getByLabel('Gewünschter freier Tag').fill(requestedDate)
-  await page.getByLabel('Grund oder Termin').fill('Wichtiger privater Termin')
-  await page.getByRole('button', { name: 'Freiwunsch senden' }).click()
-  await expect(page.getByText(/Dein Freiwunsch wurde übermittelt/)).toBeVisible()
-  await expect(page.getByText('Wichtiger privater Termin')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Genehmigen' })).toHaveCount(0)
-})
-
-test('admin can approve an employee Freiwunsch and show confirmed Dienstfrei', async ({ page }) => {
-  const state = await login(page, 'admin')
-  const requestedDate = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10)
-  state.addFreeRequest({ id: 'wish-anna', employeeUserId: 'employee-anna', employeeName: 'Anna Beispiel', date: requestedDate, reason: 'Arzttermin', status: 'pending', decisionNote: '', hasShift: false })
-  await navigate(page, 'Freiwünsche')
-  await expect(page.getByText('Arzttermin')).toBeVisible()
-  page.once('dialog', (dialog) => dialog.accept())
-  await page.getByRole('button', { name: 'Genehmigen' }).click()
-  await expect(page.locator('.time-off-notice.success')).toContainText('Freiwunsch genehmigt')
-  await expect(page.getByText(/Dienstfrei/).first()).toBeVisible()
-  expect(state.getDaysOff()).toEqual(expect.arrayContaining([expect.objectContaining({ date: requestedDate, employeeUserId: 'employee-anna' })]))
-})
+for (const role of ['employee', 'admin']) {
+  test(role + ' has no time-off request page even via an old link', async ({ page }) => {
+    await login(page, role)
+    await page.goto('/?view=time-off')
+    await expect(page.getByRole('button', { name: 'Dienstplan', exact: true }).first()).toBeAttached()
+    await expect(page.getByText(/Freiwünsche|Freiwunsch senden/)).toHaveCount(0)
+    await expect(page.locator('.time-off-page')).toHaveCount(0)
+  })
+}
 
 test('management downloads a valid schedule PDF', async ({ page }) => {
   await login(page, 'admin')
@@ -450,22 +434,28 @@ test('employee sees only clock and own published schedule', async ({ page }, tes
   await login(page, 'employee')
   await expect(page.locator('.employee-kiosk-shell')).toBeVisible()
   const employeeNav = page.locator('.employee-kiosk-nav')
-  await expect(employeeNav.locator('button')).toHaveCount(6)
+  await expect(employeeNav.locator('button')).toHaveText(['Stempeluhr', 'Dienstplan', 'Stunden', 'Postfach', 'Berichte'])
   await expect(employeeNav.locator('button.active')).toHaveText('Stempeluhr')
   // All employee icons use explicit-color SVG images instead of CSS masks.
   const iconStyles = await employeeNav.locator('button').evaluateAll(buttons => buttons.map(button => {
     const style = getComputedStyle(button, '::before')
     return { image: style.backgroundImage, mask: style.maskImage || style.webkitMaskImage }
   }))
-  expect(iconStyles).toHaveLength(6)
+  expect(iconStyles).toHaveLength(5)
   for (const icon of iconStyles) {
     expect(icon.image).toContain('data:image/svg+xml')
     expect(icon.mask).toBe('none')
   }
   expect(decodeURIComponent(iconStyles[0].image)).toContain('#ffdc8b')
   expect(decodeURIComponent(iconStyles[1].image)).toContain('#e0e0e4')
-  const columns = await employeeNav.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
-  expect(columns).toBe((await page.evaluate(() => innerWidth)) <= 680 ? 3 : 6)
+  const rows = await employeeNav.locator('button').evaluateAll(buttons =>
+    Object.values(buttons.reduce((counts, button) => {
+      const row = button.offsetTop
+      counts[row] = (counts[row] || 0) + 1
+      return counts
+    }, {})))
+  const width = await page.evaluate(() => innerWidth)
+  expect(rows).toEqual(width <= 350 ? [2,2,1] : width <= 720 ? [3,2] : [5])
   const clockHeight = await page.locator('.employee-attendance-hero .digital-clock-wrap').evaluate(el => el.getBoundingClientRect().height)
   expect(clockHeight).toBeLessThanOrEqual(185)
   await expectNoHorizontalPageOverflow(page)

@@ -10,7 +10,7 @@ import LiveAttendanceOverview from './LiveAttendanceOverview.jsx'
 import { NotificationsBell, NotificationsPage } from './PortalNotifications.jsx'
 import { disconnectPushDevice } from './push-notifications.js'
 import PrivateOwnerAudit from './PrivateOwnerAudit.jsx'
-import TimeOffPage from './TimeOffPage.jsx'
+import './time-off.css'
 import { schedulableEmployees } from './time-off-policy.mjs'
 import { employeePublishedDaysOff, unassignedEmployeesByDate } from './schedule-free-policy.mjs'
 import { dailyFreeEmployees, groupedScheduleShifts } from './schedule-week-presentation.mjs'
@@ -53,7 +53,6 @@ const NAVIGATION = [
   { key: 'attendance', label: 'Zeiterfassung', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'employees', label: 'Mitarbeiter', roles: ['owner', 'admin', 'manager'] },
   { key: 'schedule', label: 'Dienstplan', roles: ['owner', 'admin', 'manager', 'employee'] },
-  { key: 'time-off', label: 'Freiwünsche', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'my-hours', label: 'Meine Stunden', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'mailbox', label: 'Postfach', roles: ['owner', 'admin', 'manager', 'employee'] },
   { key: 'notifications', label: 'Benachrichtigungen', roles: ['owner', 'admin', 'manager', 'employee'], hidden: true },
@@ -304,13 +303,12 @@ function PortalShell({ session, page, setPage, onLogout, privateAuditAccess = fa
         <nav className="employee-kiosk-nav" aria-label="Mitarbeiterbereiche">
           <button type="button" className={page === 'attendance' ? 'active' : ''} onClick={() => navigate('attendance')}>Stempeluhr</button>
           <button type="button" className={page === 'schedule' ? 'active' : ''} onClick={() => navigate('schedule')}>Dienstplan</button>
-          <button type="button" className={page === 'time-off' ? 'active' : ''} onClick={() => navigate('time-off')}>Freiwünsche</button>
           <button type="button" className={page === 'my-hours' ? 'active' : ''} onClick={() => navigate('my-hours')}>Stunden</button>
           <button type="button" className={page === 'mailbox' ? 'active' : ''} onClick={() => navigate('mailbox')}>Postfach</button>
           <button type="button" className={page === 'daily-reports' ? 'active' : ''} onClick={() => navigate('daily-reports')}>Berichte</button>
         </nav>
         <div id="portal-push-settings" className="portal-push-settings" hidden={page!=='notifications'}/>
-        <main className="employee-kiosk-main" aria-label={page === 'schedule' ? 'Eigener Dienstplan' : page === 'time-off' ? 'Freiwünsche' : page === 'my-hours' ? 'Eigene Arbeitsstunden' : page === 'mailbox' ? 'Persönliches Postfach' : page === 'notifications' ? 'Persönliche Benachrichtigungen' : page === 'daily-reports' ? 'Eigene Tagesberichte' : 'Mitarbeiter-Zeiterfassung'}>{children}</main>
+        <main className="employee-kiosk-main" aria-label={page === 'schedule' ? 'Eigener Dienstplan' : page === 'my-hours' ? 'Eigene Arbeitsstunden' : page === 'mailbox' ? 'Persönliches Postfach' : page === 'notifications' ? 'Persönliche Benachrichtigungen' : page === 'daily-reports' ? 'Eigene Tagesberichte' : 'Mitarbeiter-Zeiterfassung'}>{children}</main>
       </div>
     )
   }
@@ -868,7 +866,7 @@ function SchedulePage({ session }) {
         action={<button type="button" className="secondary-button compact" disabled={Boolean(busy)} onClick={() => setEditingDayOff(null)}>Schließen</button>}
       />
       <p className="schedule-off-note">Dieser Tag ist als dienstfrei bestätigt. Du kannst die Freistellung aufheben oder sie aufheben und unmittelbar einen neuen Dienst für diesen Mitarbeiter planen. Andere Dienste und Arbeitszeiten bleiben unverändert.</p>
-      {editingDayOff.source === 'request' && <p className="schedule-off-note">Hinweis: Dieser Eintrag stammt aus einem genehmigten Freiwunsch. Beim Aufheben wird dessen Genehmigung widerrufen.</p>}
+      {editingDayOff.source === 'request' && <p className="schedule-off-note">Beim Aufheben wird auch die ursprüngliche Genehmigung widerrufen.</p>}
       <div className="form-actions">
         <button type="button" className="danger-outline" disabled={Boolean(busy)} onClick={() => revokeDayOff(false)}>{busy === 'remove-day-off' ? 'Wird aufgehoben …' : 'Dienstfrei aufheben'}</button>
         <button type="button" className="primary-button" disabled={Boolean(busy)} onClick={() => revokeDayOff(true)}>Aufheben und Dienst planen</button>
@@ -1107,7 +1105,6 @@ function UnifiedPortal({ session, onLogout }) {
     : page === 'attendance' ? <AttendancePage session={session} />
       : page === 'employees' ? <EmployeesPage session={session} />
         : page === 'schedule' ? <SchedulePage session={session} />
-          : page === 'time-off' ? <TimeOffPage session={session} />
           : page === 'my-hours' ? <EmployeeTimesheetPage />
             : page === 'mailbox' ? <EmployeeMailboxPage session={session} />
             : page === 'personnel' ? <PersonnelDocuments session={session} />

@@ -81,10 +81,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 .app-shell .sidebar .portal-nav-group .nav-dot{flex:0 0 7px}
 .app-shell .sidebar .portal-nav-group button.active{font-weight:800}
 @media(max-width:720px){
- .employee-kiosk-shell .employee-kiosk-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .employee-kiosk-shell .employee-kiosk-nav{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+ .employee-kiosk-shell .employee-kiosk-nav button{grid-column:span 2}
+ .employee-kiosk-shell .employee-kiosk-nav button:nth-last-child(-n+2){grid-column:span 3}
  .employee-kiosk-shell .employee-kiosk-nav button{min-width:0;min-height:65px;padding:8px 4px;font-size:12px;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 }
-@media(max-width:350px){.employee-kiosk-shell .employee-kiosk-nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:350px){
+ .employee-kiosk-shell .employee-kiosk-nav button:nth-child(n){grid-column:span 3}
+ .employee-kiosk-shell .employee-kiosk-nav button:last-child:nth-child(n){grid-column:1/-1}
+}
 
 /* Device activation belongs in the bell, not as a floating overlay on work pages. */
 body>.habun-push-card{display:none}

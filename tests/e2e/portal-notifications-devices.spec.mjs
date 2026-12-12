@@ -319,7 +319,7 @@ test('grouped administration menu keeps related pages accessible without duplica
 test('employee navigation is compact and does not expose admin destinations',async({page})=>{
  await login(page,'employee')
  const nav=page.getByRole('navigation',{name:'Mitarbeiterbereiche'})
- await expect(nav.getByRole('button')).toHaveCount(6)
+ await expect(nav.getByRole('button')).toHaveCount(5)
  for(const button of await nav.getByRole('button').all())await checkFits(page,button)
  await expect(nav.getByRole('button',{name:'Mitarbeiter',exact:true})).toHaveCount(0)
  await expect(nav.getByRole('button',{name:'Einstellungen',exact:true})).toHaveCount(0)
