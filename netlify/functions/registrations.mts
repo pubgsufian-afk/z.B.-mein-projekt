@@ -1,3 +1,4 @@
+import { listPendingRegistrations, decideRegistration } from './_shared/registration-admin-service.mts';
 import type { Config, Context } from "@netlify/functions";
 import { getStore } from '@netlify/blobs';
 import { verifyRequestOrigin } from '@netlify/identity';
@@ -140,14 +141,9 @@ function dedupeActiveEmployees(
   return { employees, duplicates };
 }
 
-async function enrichEmployeeRoles(
-  upstream: Response,
+async function employeeDirectory(
   current: NonNullable<Awaited<ReturnType<typeof requirePortalRole>>['current']>,
 ) {
-  if (!upstream.ok) return upstream;
-  const data = await upstream.clone().json().catch(() => null) as Record<string, unknown> | null;
-  if (!data || !Array.isArray(data.employees)) return upstream;
-
   const store = getStore({ name: 'portal-access', consistency: 'strong' });
   const { blobs } = await store.list({ prefix: 'access/' });
   const records = await Promise.all(blobs.map((blob) => store.get(blob.key, { type: 'json' }) as Promise<AccessRecord | null>));
@@ -157,36 +153,20 @@ async function enrichEmployeeRoles(
       .map((record) => [String(record.userId), record]),
   );
 
-  const newlyArchived: Record<string, unknown>[] = [];
-  const activeEmployees = data.employees.flatMap((value) => {
-    const employee = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-    const userId = String(employee.userId || employee.id || '');
-    const record = accessByUser.get(userId);
-    const role = current.role === 'owner' && current.userId === userId
-      ? 'owner'
-      : String(record?.role || employee.role || 'employee');
-    const enriched = {
-      ...employee,
-      ...(record?.fullName ? { fullName: record.fullName } : {}),
-      ...(record?.company !== undefined ? { company: record.company } : {}),
-      ...(record?.location !== undefined ? { location: record.location } : {}),
-      role,
-      status: record?.status || employee.status || 'active',
-    };
-    if (record?.status === 'inactive') {
-      newlyArchived.push(enriched);
-      return [];
-    }
-    return [enriched];
-  });
-
-  const { employees, duplicates } = dedupeActiveEmployees(activeEmployees, accessByUser);
+  const employeesByStatus = [...accessByUser.entries()].map(([userId, record]) => ({
+    userId, fullName: record.fullName, employeeId: record.employeeId,
+    company: record.company, location: record.location, status: record.status,
+    role: current.role === 'owner' && current.userId === userId ? 'owner' : record.role,
+  }));
+  const { employees, duplicates } = dedupeActiveEmployees(
+    employeesByStatus.filter(row => row.status === 'active'), accessByUser,
+  );
   const archived = [
-    ...(Array.isArray(data.archived) ? data.archived : []),
-    ...newlyArchived,
-    ...duplicates.map((employee) => ({ ...employee, status: 'inactive', duplicate: true })),
+    ...employeesByStatus.filter(row => row.status === 'inactive'),
+    ...duplicates.map(row => ({ ...row, status: 'inactive', duplicate: true })),
   ];
-  return json({ ...data, employees, archived });
+  const requests = current.role === 'manager' ? [] : await listPendingRegistrations();
+  return json({ employees, archived, requests });
 }
 
 async function manageActiveEmployee(
@@ -350,23 +330,22 @@ export default async (request: Request, context: Context) => {
     }
   }
 
-  const upstream = await proxyToProductionBackend(request, "/api/registrations");
-  if (request.method === 'GET' && access.current) return enrichEmployeeRoles(upstream, access.current);
-  if (request.method === 'PATCH' && upstream.ok) {
-    const data = await upstream.clone().json().catch(() => null) as Record<string, unknown> | null;
-    const employee = data?.employee as Record<string, unknown> | undefined;
-    const role = String(employee?.role || data?.role || 'employee');
-    const allowedRoles = new Set(['owner', 'admin', 'manager', 'scheduler', 'employee']);
-    if (employee?.userId && employee?.fullName && allowedRoles.has(role)) {
-      await upsertScheduleEmployee({
-        userId: String(employee.userId),
-        fullName: String(employee.fullName),
-        role: role as ScheduleEmployee['role'],
-        status: 'active',
-        location: String(employee.location || ''),
-      });
+  if (request.method === 'GET' && access.current) return employeeDirectory(access.current);
+  if (request.method === 'PATCH' && access.current) {
+    const actor = access.current;
+    if (actor.role !== 'owner' && actor.role !== 'admin') return json({message:'Keine Freigabeberechtigung.'},403);
+    try { verifyRequestOrigin(request); } catch { return json({message:'Ungültige Anfragequelle.'},403); }
+    const input = await request.json().catch(() => null);
+    if (!input?.id || !['approve','reject'].includes(input.action)) return json({message:'Ungültige Entscheidung.'},400);
+    if (input.action === 'approve' && input.role && !['employee','manager','admin'].includes(input.role)) {
+      return json({ message: 'Ungültige Rolle.' }, 400);
     }
+    const result = await decideRegistration({ id: String(input.id), action: input.action, role: input.role, actorId: actor.userId, actorRole: actor.role });
+    if (!result.ok) return json({message: ('message' in result && result.message) || 'Anfrage konnte nicht verarbeitet werden.', code:result.code}, result.status);
+    await tryRecordPortalAdminChange({actor,category:'Portalverwaltung',action:input.action,entityId:String(input.id)});
+    return json(result);
   }
+  const upstream = await proxyToProductionBackend(request, "/api/registrations");
   return upstream;
 };
 

@@ -67,17 +67,6 @@ if (await patch('netlify/functions/_shared/portal-role.mts', [
   },
 ])) changed.push('netlify/functions/_shared/portal-role.mts')
 
-if (await patch('netlify/functions/session.mts', [
-  {
-    from: "import { proxyToProductionBackend } from \"./_shared/proxy.mts\";",
-    to: "import { proxyToProductionBackend } from \"./_shared/proxy.mts\";\nimport { currentPortalActor } from \"./_shared/portal-role.mts\";",
-  },
-  {
-    from: "export default async (request: Request, _context: Context) => {\n  const current = await currentPortalActor();\n  if (!current) return json({ message: \"Nicht angemeldet.\" }, 401);\n\n  const upstream",
-    to: "export default async (request: Request, _context: Context) => {\n  const current = await currentPortalActor();\n  if (!current) return json({ message: \"Nicht angemeldet.\" }, 401);\n\n  const local = current;\n  if (local?.role === 'scheduler') {\n    return json({\n      userId: local.userId,\n      email: local.email,\n      fullName: String(local.user.userMetadata?.full_name || 'Dienstplan-Support'),\n      role: 'scheduler',\n    });\n  }\n\n  const upstream",
-  },
-])) changed.push('netlify/functions/session.mts')
-
 if (await patch('netlify/functions/schedule-v2.mts', [
   {
     from: "type Role = 'owner' | 'admin' | 'manager' | 'employee' | 'pending'",

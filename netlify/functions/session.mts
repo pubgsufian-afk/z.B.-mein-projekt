@@ -1,5 +1,4 @@
 import type { Config, Context } from "@netlify/functions";
-import { proxyToProductionBackend } from "./_shared/proxy.mts";
 import { currentPortalActor } from "./_shared/portal-role.mts";
 
 function json(data: unknown, status = 200) {
@@ -17,11 +16,17 @@ export default async (request: Request, _context: Context) => {
   const current = await currentPortalActor();
   if (!current) return json({ message: "Nicht angemeldet." }, 401);
 
-  const upstream = await proxyToProductionBackend(request, "/api/session");
-  if (!upstream.ok) return upstream;
-
-  const data = await upstream.json().catch(() => null) as Record<string, unknown> | null;
-  if (!data) return json({ message: "Die Sitzung konnte nicht geladen werden." }, 502);
+  const local = current;
+  const metadata = current.user.userMetadata;
+  const data = {
+    id: current.userId,
+    userId: current.userId,
+    email: current.email,
+    fullName: String(metadata?.full_name || ""),
+  };
+  if (local?.role === 'scheduler') {
+    return json({ ...data, role: 'scheduler' });
+  }
 
   if (current.role === 'employee') {
     return json({
@@ -33,7 +38,8 @@ export default async (request: Request, _context: Context) => {
     });
   }
 
-  return json({ ...data, role: current.role });
+  return json({ ...data, role: current.role, location: String(metadata?.location || ""),
+    status: current.role === "pending" ? "pending" : "active" });
 };
 
 export const config: Config = { path: "/api/session" };
