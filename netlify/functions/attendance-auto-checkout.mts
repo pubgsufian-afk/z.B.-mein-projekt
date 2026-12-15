@@ -1,3 +1,4 @@
+import { readWake } from './_shared/automation-wake.mts'
 import { deploymentContext, withDeploymentContext } from './_shared/portal-notification-storage.mts'
 import { sendPushToUsers } from './_shared/push-core.mts'
 import { getStore } from '@netlify/blobs'
@@ -112,7 +113,7 @@ async function runAutoCheckout(userId: string | null, now = new Date(), recentOn
   const connectionString = databaseConnectionString()
   if (!connectionString) {
     console.error('Attendance auto-checkout skipped: database is not configured')
-    return { checked: 0, checkedOut: 0 }
+    return { checked: 0, checkedOut: 0, scanFailed: true }
   }
 
   let sessions: OpenSession[] = []
@@ -120,7 +121,7 @@ async function runAutoCheckout(userId: string | null, now = new Date(), recentOn
     sessions = await listOpenSessions(userId, now, recentOnly)
   } catch (error) {
     console.error('Attendance auto-checkout open-session lookup failed', error)
-    return { checked: 0, checkedOut: 0 }
+    return { checked: 0, checkedOut: 0, scanFailed: true }
   }
 
   if (!sessions.length) return { checked: 0, checkedOut: 0 }
@@ -189,6 +190,7 @@ export async function runDueAutoCheckouts(now = new Date()) {
 }
 export default async function attendanceAutoCheckout(_request: Request, context: Context) {
   if (context.deploy?.context !== 'production') return
+  if ((await readWake())?.skipHourly) return
   await withDeploymentContext(context, () => runAutoCheckout(null, new Date()))
 }
 

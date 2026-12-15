@@ -113,12 +113,14 @@ const inbox=await build({entryPoints:['netlify/functions/portal-notifications.mt
 const api={exports:{}}
 new Function('module','exports','require',inbox.outputFiles[0].text)(api,api.exports,require)
 const call=async(scope,opts)=> (await api.exports.default(new Request('https://test.invalid/api/portal-notifications?scope='+scope,opts))).json()
+assert.deepEqual(await call('all&countOnly=1'),{unreadCount:3})
 for(const scope of ['all','unread']){
  const list=await call(scope)
  assert.equal(list.unreadCount,3)
  assert.deepEqual(list.notifications.map(n=>n.id).sort(),['document:d','personal:z','schedule:x'])
 }
 await call('all',{method:'POST',body:JSON.stringify({action:'read-all'})})
+assert.deepEqual(await call('all&countOnly=1'),{unreadCount:0})
 assert.equal((await call('archive')).notifications.length,3)
 assert.equal((await call('all')).unreadCount,0)
 assert.equal(sqlite.prepare('SELECT count(*) n FROM portal_notifications WHERE read_at IS NULL').get().n,3)

@@ -16,7 +16,10 @@ export default async function scheduleStartReminders(_request:Request,context:Co
   if (snapshot?.skip) return
   let idle = false
   // Run independently of reminder delivery (including push or database errors).
-  try { idle = (await runDueAutoCheckouts()).checked === 0 } catch { console.error('Minute auto-checkout failed') }
+  try {
+    const scan = await runDueAutoCheckouts()
+    idle = !scan.scanFailed && scan.checked === 0
+  } catch { console.error('Minute auto-checkout failed') }
   const db=getDatabase()
   const due=await db.pool.query(
     "WITH scheduled AS ("+

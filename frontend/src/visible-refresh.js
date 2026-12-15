@@ -1,5 +1,5 @@
 // Keep the foreground interval, suspend polling while the app is hidden.
-export function visibleRefresh(refresh) {
+export function visibleRefresh(refresh, interval = 45000) {
   let last = -Infinity
   function update() {
     if (document.hidden || performance.now() - last < 500) return
@@ -7,7 +7,7 @@ export function visibleRefresh(refresh) {
     refresh()
   }
   update()
-  const timer = setInterval(update, 45000)
+  const timer = setInterval(update, interval)
   window.addEventListener('focus', update)
   document.addEventListener('visibilitychange', update)
   return () => {

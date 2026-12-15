@@ -1,8 +1,8 @@
 import { getStore } from '@netlify/blobs'
 
 // A hint only. The scheduled job still runs every minute. Never cache recipients,
-// attendance data or delivery decisions. Recheck at least at each full hour.
-const key = 'next-check-v1'
+// attendance data or delivery decisions. Only skip hourly reconciliation if nobody is clocked in.
+const key = 'next-check-v2'
 const store = () => getStore({ name: 'automation-wake', consistency: 'strong' })
 
 export async function invalidateWake() {
@@ -18,7 +18,12 @@ export async function invalidateWake() {
 // Include all published assignments, even without an active employee or clock-in.
 // The real delivery and checkout queries apply the eligibility checks.
 export const wakeSQL = `
-WITH shifts AS (
+WITH latest AS (
+  SELECT DISTINCT ON (user_id) action FROM attendance_events
+  ORDER BY user_id, client_occurred_at DESC, server_occurred_at DESC, id DESC
+), state AS (
+  SELECT EXISTS (SELECT 1 FROM latest WHERE action IN ('clock-in','break-start','break-end')) AS has_open
+), shifts AS (
   SELECT ((shift_date + start_time) AT TIME ZONE 'Europe/Berlin') AS starts,
          ((shift_date + end_time + CASE WHEN end_time <= start_time THEN interval '1 day'
              ELSE interval '0 day' END) AT TIME ZONE 'Europe/Berlin') AS ends
@@ -37,7 +42,10 @@ WITH shifts AS (
     FROM attendance_events
    WHERE action='clock-in' AND client_occurred_at >= now() - interval '12 hours 2 minutes'
 )
-SELECT least(date_trunc('hour',now()) + interval '1 hour', min(event_at)) AS wake_at
+SELECT least(CASE WHEN (SELECT has_open FROM state)
+                  THEN date_trunc('hour',now()) + interval '1 hour'
+                  ELSE now() + interval '6 hours' END, min(event_at)) AS wake_at,
+       (SELECT NOT has_open FROM state) AS empty
   FROM deadlines WHERE event_at >= now() - interval '2 minutes'`
 
 export async function readWake() {
@@ -45,17 +53,17 @@ export async function readWake() {
     const entry = await store().getWithMetadata(key, { type: 'json' })
     const until = entry?.data?.until
     const now = Date.now()
-    const skip = Number.isSafeInteger(until) && until > now + 15000 && until <= now + 3600000
-    return { skip, etag: entry?.etag }
+    const skip = Number.isSafeInteger(until) && until > now + 15000 && until <= now + 6 * 3600000
+    return { skip, skipHourly: skip && entry?.data?.empty === true, etag: entry?.etag }
   } catch { return null }
 }
 
-export async function rememberWake(snapshot: {etag?: string}, pool: {query: Function}) {
+export async function rememberWake(snapshot: {etag?: string}, pool: {query(sql: string): Promise<{rows: {wake_at: Date | string, empty: boolean}[]}>}) {
   try {
     const { rows } = await pool.query(wakeSQL)
     const until = new Date(rows[0].wake_at).getTime()
     if (!(until > Date.now() + 15000)) return
     // A concurrent schedule edit or clock event supersedes this snapshot.
-    await store().setJSON(key, { until }, snapshot.etag ? { onlyIfMatch: snapshot.etag } : { onlyIfNew: true })
+    await store().setJSON(key, { until, empty: rows[0].empty === true }, snapshot.etag ? { onlyIfMatch: snapshot.etag } : { onlyIfNew: true })
   } catch { console.warn('Automation wake unavailable, using minute checks') }
 }

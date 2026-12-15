@@ -1,3 +1,4 @@
+import { subscribeDataRefresh } from './data-refresh.js'
 import { visibleRefresh } from './visible-refresh.js'
 import { useState,useEffect,useCallback,useRef } from 'react'
 import './portal-messages.css'
@@ -11,9 +12,11 @@ export function NotificationsBell({onClick,accountId}){
  const [count,setCount]=useState(0)
  useEffect(()=>{
    let active=true;setCount(0)
-   const refresh=()=>loadNotice().then(data=>{if(active)setCount(Number(data.unreadCount)||0)}).catch(()=>{})
-   const stop=visibleRefresh(refresh);window.addEventListener('habun-notice-refresh',refresh)
-   return()=>{active=false;stop();window.removeEventListener('habun-notice-refresh',refresh)}
+   const refresh=()=>loadNotice(undefined,'?countOnly=1').then(data=>{if(active)setCount(Number(data.unreadCount)||0)}).catch(()=>{})
+   const stop=visibleRefresh(refresh, 15 * 60 * 1000)
+   const unsubscribe=subscribeDataRefresh(({reason})=>{if(reason==='push' && !document.hidden)refresh()})
+   window.addEventListener('habun-notice-refresh',refresh)
+   return()=>{active=false;stop();unsubscribe();window.removeEventListener('habun-notice-refresh',refresh)}
  },[accountId])
  return <button type="button" className="portal-bell" aria-label={'Benachrichtigungen'+(count?' ('+count+' ungelesen)':'')} onClick={onClick}><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" strokeLinecap="round" strokeLinejoin="round"/></svg>{count>0&&<span className="portal-bell-count">{count>99?'99+':count}</span>}</button>
 }

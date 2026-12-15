@@ -40,6 +40,16 @@ for(let i=1;i<60;i++){
 }
 Date.now = () => start+3600000
 assert.equal((await readWake()).skip,false)
+const longPool = {query: async()=>({rows:[{wake_at:new Date(start+6*3600000),empty:true}]})}
+assert.equal((await readWake()).skipHourly,false)
+await rememberWake(await readWake(),longPool)
+for(let i=1;i<6;i++){
+  Date.now=()=>start+i*3600000
+  assert.equal((await readWake()).skipHourly,true)
+}
+await invalidateWake()
+assert.equal((await readWake()).skipHourly,false)
+assert.equal((await readWake()).skip,false)
 broken = true
 assert.equal(await readWake(),null)
 
