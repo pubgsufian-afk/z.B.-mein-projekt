@@ -1,3 +1,4 @@
+import { readWake, rememberWake } from './_shared/automation-wake.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
 import type { Config, Context } from '@netlify/functions'
 import { getDatabase } from '@netlify/database'
@@ -11,8 +12,11 @@ import { runDueAutoCheckouts } from './attendance-auto-checkout.mts'
 export default async function scheduleStartReminders(_request:Request,context:Context){
   return withDeploymentContext(context, async()=>{
   if(context.deploy?.context!=='production')return
+  const snapshot = await readWake()
+  if (snapshot?.skip) return
+  let idle = false
   // Run independently of reminder delivery (including push or database errors).
-  try { await runDueAutoCheckouts() } catch { console.error('Minute auto-checkout failed') }
+  try { idle = (await runDueAutoCheckouts()).checked === 0 } catch { console.error('Minute auto-checkout failed') }
   const db=getDatabase()
   const due=await db.pool.query(
     "WITH scheduled AS ("+
@@ -54,6 +58,7 @@ export default async function scheduleStartReminders(_request:Request,context:Co
       else await db.pool.query("UPDATE schedule_push_reminders SET status='processed',processed_at=now() WHERE reminder_key=$1",[key])
     }catch{console.error('Schedule reminder processing failed')}
   }
+  if (snapshot && idle && !due.rows.length) await rememberWake(snapshot, db.pool)
   })
 }
 export const config:Config={schedule:'* * * * *'}

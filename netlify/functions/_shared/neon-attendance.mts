@@ -1,3 +1,4 @@
+import { invalidateWake } from './automation-wake.mts'
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 const LOCATION_STATUSES = new Set(['inside', 'outside', 'unavailable'])
 
@@ -253,6 +254,7 @@ export async function createAttendanceRepository(connectionString: string) {
     )
 
     const result = rows[0] || { kind: 'conflict' }
+    if (result.kind === 'created') await invalidateWake()
     if (result.kind === 'conflict') {
       const afterRace = await findIdempotency(record.userId, record.clientEventId)
       if (afterRace && afterRace.requestHash === record.requestHash) return { kind: 'replay', response: { ...afterRace.response, replayed: true } }

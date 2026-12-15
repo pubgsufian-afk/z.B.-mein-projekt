@@ -1,3 +1,4 @@
+import { visibleRefresh } from './visible-refresh.js'
 import { useState,useEffect,useCallback,useRef } from 'react'
 import './portal-messages.css'
 const url='/api/portal-notifications'
@@ -11,9 +12,8 @@ export function NotificationsBell({onClick,accountId}){
  useEffect(()=>{
    let active=true;setCount(0)
    const refresh=()=>loadNotice().then(data=>{if(active)setCount(Number(data.unreadCount)||0)}).catch(()=>{})
-   refresh();const timer=setInterval(refresh,45000)
-   window.addEventListener('focus',refresh);window.addEventListener('habun-notice-refresh',refresh)
-   return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('habun-notice-refresh',refresh)}
+   const stop=visibleRefresh(refresh);window.addEventListener('habun-notice-refresh',refresh)
+   return()=>{active=false;stop();window.removeEventListener('habun-notice-refresh',refresh)}
  },[accountId])
  return <button type="button" className="portal-bell" aria-label={'Benachrichtigungen'+(count?' ('+count+' ungelesen)':'')} onClick={onClick}><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" strokeLinecap="round" strokeLinejoin="round"/></svg>{count>0&&<span className="portal-bell-count">{count>99?'99+':count}</span>}</button>
 }
@@ -21,7 +21,7 @@ export function NotificationsPage({onNavigate}){
  const [items,setItems]=useState([]),[count,setCount]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false),[scope,setScope]=useState('all'),[page,setPage]=useState(1),[hasMore,setHasMore]=useState(false),[loading,setLoading]=useState(true)
  const sequence=useRef(0)
  const refresh=useCallback(async()=>{const seq=++sequence.current;try{const data=await loadNotice(undefined,'?'+new URLSearchParams({scope,page:String(page)}));if(seq!==sequence.current)return;setItems(data.notifications||[]);setCount(data.unreadCount||0);setHasMore(Boolean(data.hasMore));setError('')}catch(e){if(seq===sequence.current)setError(e.message)}finally{if(seq===sequence.current)setLoading(false)}},[scope,page])
- useEffect(()=>{setItems([]);setLoading(true);refresh();const id=setInterval(refresh,45000);window.addEventListener('focus',refresh);return()=>{sequence.current++;clearInterval(id);window.removeEventListener('focus',refresh)}},[refresh])
+ useEffect(()=>{setItems([]);setLoading(true);const stop=visibleRefresh(refresh);return()=>{sequence.current++;stop()}},[refresh])
  async function mark(body,target){setBusy(true);try{await loadNotice(body);window.dispatchEvent(new Event('habun-notice-refresh'));await refresh();if(target){const next=new URL(target,window.location.origin);const view=next.searchParams.get('view');const month=next.searchParams.get('month');if(next.origin!==window.location.origin){setError('Dieses Ziel kann nicht geöffnet werden.');return}if(!onNavigate(view||'overview',{notification:true,month:/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')?month:undefined})){setError('Der verknüpfte Bereich ist für dieses Konto nicht verfügbar. Die Mitteilung bleibt im Archiv.')}}}catch(e){setError(e.message)}finally{setBusy(false)}}
  const choose=value=>{setScope(value);setPage(1)}
  return <section className="panel portal-notices"><div className="page-heading"><div><h2>Meine Benachrichtigungen</h2><p>{count} ungelesen · Alle Portal-Mitteilungen bleiben hier gespeichert, auch nach dem Lesen.</p></div></div>

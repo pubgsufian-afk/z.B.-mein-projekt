@@ -1,3 +1,4 @@
+import { invalidateWake } from './automation-wake.mts'
 export type AttendanceAdminActor = {
   userId: string
   email: string
@@ -261,6 +262,7 @@ async function defaultCreateSession(input: AttendanceSessionCreateInput, actor: 
   const result = rows[0]
   if (result?.overlap) fail('Die neue Arbeitszeit überschneidet sich mit einer vorhandenen Buchung.', 409, 'OVERLAP')
   if (!result?.saved || !result?.created_clock_in || !result?.created_clock_out) fail('Die Arbeitszeit konnte nicht vollständig gespeichert werden.', 409, 'INCOMPLETE_CREATE')
+  await invalidateWake()
   return { saved: true, created: true, clockInEventId, clockOutEventId }
 }
 
@@ -345,6 +347,7 @@ async function defaultUpdateSession(input: AttendanceSessionUpdateInput, actor: 
        JSON.stringify({ clockInAt: newStart.toISOString(), clockOutAt: newEnd.toISOString(), pauseMinutes: pause })],
     )
     if (!rows[0]?.saved) fail('Der Dienst wurde zwischenzeitlich geändert. Bitte die Zeiten neu laden.', 409, 'STALE_SESSION')
+    await invalidateWake()
     return { saved: true, clockInEventId: session.clockIn.id, clockOutEventId: session.clockOut.id, open: false }
   }
 
@@ -366,6 +369,7 @@ async function defaultUpdateSession(input: AttendanceSessionUpdateInput, actor: 
        JSON.stringify({ clockInAt: newStart.toISOString(), clockOutAt: null, pauseMinutes: session.pauseMinutes })],
     )
     if (!rows[0]?.saved) fail('Der laufende Dienst wurde zwischenzeitlich verändert. Bitte die Zeiten neu laden.', 409, 'STALE_OPEN_SESSION')
+    await invalidateWake()
     return { saved: true, clockInEventId: session.clockIn.id, clockOutEventId: null, open: true }
   }
 
@@ -393,6 +397,7 @@ async function defaultUpdateSession(input: AttendanceSessionUpdateInput, actor: 
      JSON.stringify({ clockInAt: newStart.toISOString(), clockOutAt: newEnd.toISOString(), pauseMinutes: pause })],
   )
   if (!rows[0]?.saved || !rows[0]?.created_clock_out) fail('Der laufende Dienst wurde zwischenzeitlich verändert. Bitte die Zeiten neu laden.', 409, 'STALE_OPEN_SESSION')
+  await invalidateWake()
   return { saved: true, clockInEventId: session.clockIn.id, clockOutEventId: clockOutId, open: false }
 }
 
@@ -420,6 +425,7 @@ async function defaultDeleteEvents(input: AttendanceDeleteInput, actor: Attendan
       [eventId, `attendance-audit:${crypto.randomUUID()}`, now, actor.userId, actor.email, actor.role, reason, JSON.stringify(before)],
     )
     if (!deleted[0]) fail('Die Buchung konnte nicht atomar gelöscht werden.', 409, 'DELETE_CONFLICT')
+    await invalidateWake()
     deletedIds.push(eventId)
   }
   return { deletedIds: deletedIds.sort(), deletedCount: deletedIds.length }

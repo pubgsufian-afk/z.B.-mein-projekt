@@ -1,3 +1,4 @@
+import { visibleRefresh } from './visible-refresh.js'
 import { useState,useEffect,useCallback,useRef } from 'react'
 import './portal-messages.css'
 const endpoint='/api/portal-messages',maxBytes=3*1024*1024
@@ -13,7 +14,7 @@ export default function PortalMessages({session,employees=[]}){
  const directory=employees.filter(e=>e.status==='active'&&(e.userId||e.id))
  const nameFor=uid=>directory.find(e=>String(e.userId||e.id)===String(uid))?.fullName||'Mitarbeiter'
  const refresh=useCallback(async()=>{try{setRows((await api()).messages||[])}catch(e){setError(e.message)}},[])
- useEffect(()=>{refresh();const timer=setInterval(refresh,45000);window.addEventListener('focus',refresh);return()=>{clearInterval(timer);window.removeEventListener('focus',refresh)}},[refresh])
+ useEffect(()=>{const stop=visibleRefresh(refresh);return()=>{stop()}},[refresh])
  function choose(e){const picked=e.target.files?.[0]||null;setFile(null);setError('');if(!picked)return;if(picked.size>maxBytes){setError('Anhänge dürfen maximal 3 MB groß sein.');e.target.value='';return}if(!/\.(pdf|jpg|jpeg|png)$/i.test(picked.name)){setError('Bitte PDF, JPG oder PNG auswählen.');e.target.value='';return}setFile(picked)}
  async function send(e){e.preventDefault();if(busy)return;setBusy(true);setError('');setSuccess('')
  try{

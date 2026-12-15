@@ -1,3 +1,4 @@
+import { invalidateWake } from './automation-wake.mts'
 import { getDatabase } from '@netlify/database'
 import { isProvisionalEmployeeUserId } from './schedule-provisional-employee.mts'
 import type { AttendanceAdminActor } from './attendance-admin-service.mts'
@@ -250,6 +251,7 @@ function defaultRepository(): RebindRepository {
         await client.query('BEGIN')
         const result = await fn(databaseRepository(client))
         await client.query('COMMIT')
+        await invalidateWake()
         return result
       } catch (error) {
         await client.query('ROLLBACK')

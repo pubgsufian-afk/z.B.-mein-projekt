@@ -1,3 +1,4 @@
+import { invalidateWake } from './_shared/automation-wake.mts'
 import { withDeploymentContext } from './_shared/portal-notification-storage.mts'
 import type { Config, Context } from '@netlify/functions'
 import { getStore } from '@netlify/blobs'
@@ -303,6 +304,7 @@ async function adminTimeEdit(sql: Awaited<ReturnType<typeof connection>>, curren
       auditId, `${clockInEventId}:${clockOutEventId}`, JSON.stringify(before), JSON.stringify(after),
     ],
   )
+  await invalidateWake()
 
   return json({ saved: true, clockInEventId, clockOutEventId })
 }

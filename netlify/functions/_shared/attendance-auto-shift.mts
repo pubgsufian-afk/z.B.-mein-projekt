@@ -1,3 +1,4 @@
+import { invalidateWake } from './automation-wake.mts'
 import { getDatabase } from '@netlify/database'
 
 export type FlexWorksite = {
@@ -92,6 +93,7 @@ export async function createFlexAutoShift(input: Parameters<typeof buildFlexShif
     [shift.id, shift.employeeUserId, shift.employeeName, shift.date, shift.start, shift.end,
       shift.pauseMinutes, shift.objectId, shift.location, shift.workArea, shift.note, now, shift.sourceRef],
   )
+  await invalidateWake()
   const created = Boolean(result.rows[0])
   const existing = await database.pool.query(
     `SELECT id, employee_user_id, employee_name, source, source_ref FROM schedule_shifts WHERE id = $1 LIMIT 1`,
@@ -121,6 +123,7 @@ export async function finishFlexAutoShift(scheduleId: string, employeeUserId: st
       RETURNING id`,
     [scheduleId, employeeUserId, end.time],
   )
+  await invalidateWake()
   if (result.rows[0]) {
     await database.pool.query(
       `INSERT INTO schedule_audit_log (id, occurred_at, actor_id, actor_type, action, shift_id, details)

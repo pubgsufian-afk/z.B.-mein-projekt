@@ -1,3 +1,4 @@
+import { invalidateWake } from './automation-wake.mts'
 import { getDatabase } from '@netlify/database'
 import { isProvisionalEmployeeUserId } from './schedule-provisional-employee.mts'
 
@@ -198,6 +199,7 @@ export async function rebindProvisionalEmployeeIdentity(input: {
       )
     }
     await client.query('COMMIT')
+    await invalidateWake()
     return { rebound: true, reason: shiftCount || timesheetCount ? 'rebound' : 'not-found', shiftCount, timesheetCount }
   } catch (error) {
     await client.query('ROLLBACK')
@@ -288,12 +290,14 @@ export async function upsertScheduleShift(shift: ScheduleShift) {
       shift.publishedAt, shift.publishedBy, shift.source, shift.sourceRef,
     ],
   )
+  await invalidateWake()
   return mapScheduleShiftRow(result.rows[0])
 }
 
 export async function deleteScheduleShift(id: string) {
   const database = getDatabase()
   const result = await database.pool.query('DELETE FROM schedule_shifts WHERE id = $1 RETURNING id', [id])
+  await invalidateWake()
   return Boolean(result.rows[0])
 }
 
@@ -333,6 +337,7 @@ export async function publishScheduleWeek(weekStart: string, actorId: string) {
       [weekStart, version, now, actorId, JSON.stringify(shiftIds)],
     )
     await client.query('COMMIT')
+    await invalidateWake()
     return { published: shiftIds.length, version, shiftIds }
   } catch (error) {
     await client.query('ROLLBACK')
