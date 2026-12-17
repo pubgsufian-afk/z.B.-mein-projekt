@@ -16,7 +16,23 @@ if (block.includes('state.autoCheckoutAt') && block.includes('window.setTimeout'
 const marker = `  useEffect(() => { load() }, [load])`
 assert.ok(block.includes(marker), 'AttendancePage initial load marker wurde nicht gefunden')
 
-const addition = `\n  useEffect(() => {\n    const deadline = state.autoCheckoutAt ? new Date(state.autoCheckoutAt) : null\n    const open = ['working', 'paused'].includes(String(state.rawPhase || state.phase || ''))\n    if (!open || !deadline || !Number.isFinite(deadline.getTime())) return undefined\n    const delay = Math.max(0, deadline.getTime() - Date.now() + 250)\n    const timer = window.setTimeout(async () => { await load() }, Math.min(delay, 2147483647))\n    return () => window.clearTimeout(timer)\n  }, [state.autoCheckoutAt, state.rawPhase, state.phase, load])`
+const addition = `
+  useEffect(() => {
+    const deadline = state.autoCheckoutAt ? new Date(state.autoCheckoutAt) : null
+    const open = ['working', 'paused'].includes(String(state.rawPhase || state.phase || ''))
+    if (!open || !deadline || !Number.isFinite(deadline.getTime())) return undefined
+    // One bounded retry covers an in-flight status read or a failed connection.
+    const delay = Math.max(0, deadline.getTime() - Date.now() + 500)
+    let cancelled = false
+    let timer = window.setTimeout(async () => {
+      if (document.hidden || cancelled) return
+      await load()
+      if (!cancelled) timer = window.setTimeout(async () => {
+        if (!document.hidden && !cancelled) await load()
+      }, 15000)
+    }, Math.min(delay, 2147483647))
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [state.autoCheckoutAt, state.rawPhase, state.phase, load])`
 
 source = source.slice(0, start) + block.replace(marker, marker + addition) + source.slice(end)
 await writeFile(path, source)

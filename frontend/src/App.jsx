@@ -464,6 +464,11 @@ function AttendancePage({ session }) {
           <p>{state.schedule ? `${state.schedule.location || '–'} · ${state.schedule.workArea || '–'}` : 'Der Dienstplan wurde für heute noch nicht freigegeben.'}</p>
         </>}
         <div className="attendance-state"><span className={`state-light ${phase}`} />{phase === 'working' ? 'Arbeitszeit läuft' : phase === 'paused' ? 'Pause läuft' : phase === 'completed' ? 'Dienst abgeschlossen' : 'Bereit zum Start'}</div>
+        {['working','paused'].includes(phase) && <p role="status">
+          {state.checkoutOverdue ? 'Automatisches Ausstempeln noch nicht bestätigt. Bitte Buchung prüfen.'
+            : state.autoCheckoutAt ? 'Automatisches Ausstempeln am ' + new Date(state.autoCheckoutAt).toLocaleString('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) + ' Uhr'
+            : 'Kein automatisches Dienstende ermittelt. Bitte Dienstzuordnung prüfen.'}
+        </p>}
       </div>
     </section>
     <Notice notice={notice} onClose={() => setNotice(null)} />

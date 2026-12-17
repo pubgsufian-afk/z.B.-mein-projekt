@@ -131,12 +131,16 @@ export function autoCheckoutAtForState(
     : normalCheckoutDeadline(timing.scheduledEndAt)
 }
 
-function openScheduleIdFromState(state: AutoCheckoutState | null | undefined) {
+export function openScheduleIdFromState(state: AutoCheckoutState | null | undefined) {
   if (!state || !['working', 'paused'].includes(String(state.phase || ''))) return null
   const events = Array.isArray(state.events) ? state.events : []
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const scheduleId = String(events[index]?.scheduleId || '').trim()
-    if (scheduleId) return scheduleId
+  // A break after midnight can carry the next shift's ID. Use the same
+  // clock-in as the checkout worker and never cross a previous clock-out.
+  const latest = String(events.at(-1)?.scheduleId || '').trim()
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event.action === 'clock-out') break
+    if (event.action === 'clock-in') return String(event.scheduleId || '').trim() || latest || null
   }
   return null
 }
@@ -318,9 +322,14 @@ export default async function attendance(request: Request, _context: Context) {
             autoCheckoutAt = autoCheckoutAtForState(state, timing, actor.userId)
             if (autoCheckoutAt && now.getTime() >= autoCheckoutAt.getTime()) {
               const { runAutoCheckoutForUser } = await import('./attendance-auto-checkout.mts')
-              const result = await withDeploymentContext(_context, () => runAutoCheckoutForUser(actor.userId, now))
-              if (result.checkedOut > 0) state = await service.getState(actor)
-              autoCheckoutAt = null
+              // The minute worker may have committed between getState and this check.
+              // Always reload, including when another worker won the race.
+              try {
+                await withDeploymentContext(_context, () => runAutoCheckoutForUser(actor.userId, now))
+              } finally {
+                state = await service.getState(actor)
+                if (openScheduleIdFromState(state) !== openScheduleId) autoCheckoutAt = null
+              }
             }
           } catch (error) {
             console.error('Attendance sparse auto-checkout reconciliation skipped', {
@@ -332,11 +341,12 @@ export default async function attendance(request: Request, _context: Context) {
         }
 
         const today = eventDateInBerlin(now)
-        const requestedScheduleId = url.searchParams.get('scheduleId')
+        const requestedScheduleId = openScheduleIdFromState(state) || url.searchParams.get('scheduleId')
         const candidates = plannedSchedules(schedules, actor.userId, today)
         const schedule = selectPlannedSchedule(schedules, actor.userId, today, requestedScheduleId, now)
         const clocking = clockingWindowForSchedule(schedule, now)
         const visiblePhase = displayAttendancePhase(state.phase, schedule, now)
+        const checkoutOverdue = !!autoCheckoutAt && autoCheckoutAt.getTime() <= now.getTime()
         const autoCheckoutAtIso = autoCheckoutAt?.toISOString() || null
         if (actor.role === 'employee') {
           return response({
@@ -344,7 +354,7 @@ export default async function attendance(request: Request, _context: Context) {
             rawPhase: state.phase,
             schedule: schedulePayload(schedule),
             clocking,
-            autoCheckoutAt: autoCheckoutAtIso,
+            autoCheckoutAt: autoCheckoutAtIso, checkoutOverdue,
           })
         }
         return response({
@@ -354,7 +364,7 @@ export default async function attendance(request: Request, _context: Context) {
           schedule: schedulePayload(schedule),
           schedules: candidates.map((entry) => schedulePayload(entry)),
           clocking,
-          autoCheckoutAt: autoCheckoutAtIso,
+          autoCheckoutAt: autoCheckoutAtIso, checkoutOverdue,
         })
       }
       if (resource === 'history') {
